@@ -1,0 +1,3183 @@
+<!DOCTYPE html>
+<html lang="cs" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#00B87C" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Regalio" />
+  <!-- Favicon & iOS App Icon podle brand manuálu (#121926 podklad + cenovka/regál #00B87C/#2ED591 + šipka #FF623E) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23121926'/%3E%3Cg transform='translate(46,24) scale(1.32)'%3E%3Cpath d='M22 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V62 H12 C8.7 62 6 59.3 6 56 V22 L22 6 Z' fill='%2300B87C' stroke='%23121926' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M45 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V36 L45 26 Z' fill='%23FF623E'/%3E%3Crect x='11' y='28' width='31' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='40' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='52' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Ccircle cx='34' cy='18' r='4.5' fill='%23121926'/%3E%3C/g%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23121926'/%3E%3Cg transform='translate(46,24) scale(1.32)'%3E%3Cpath d='M22 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V62 H12 C8.7 62 6 59.3 6 56 V22 L22 6 Z' fill='%2300B87C' stroke='%23121926' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M45 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V36 L45 26 Z' fill='%23FF623E'/%3E%3Crect x='11' y='28' width='31' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='40' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='52' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Ccircle cx='34' cy='18' r='4.5' fill='%23121926'/%3E%3C/g%3E%3C/svg%3E" />
+  <title>Regalio – Smart Shelf &amp; Price Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    /* =========================================================================
+       1. DESIGN TOKENY REGALIO (BRAND PALETTE: #00B87C, #2ED591, #FF623E, #121926)
+       ========================================================================= */
+    :root {
+      --emerald: #00B87C;
+      --emerald-bright: #2ED591;
+      --emerald-dark: #009E6A;
+      --emerald-soft: #E8F8F2;
+      --coral: #FF623E;
+      --coral-dark: #E64825;
+      --amber: #F59E0B;
+      --ink: #121926;
+
+      --bg-page: #F6F8F7;
+      --bg-surface: #FFFFFF;
+      --bg-subtle: #F2F5F4;
+      --bg-media: #EEF2F0;
+      --text-main: #121926;
+      --text-sec: #374151;
+      --text-muted: #6B7280;
+      --border-strong: #121926;
+      --border-soft: #E5E7EB;
+      --shadow-hard: 0 2px 0 #121926;
+      --header-bg: #00B87C;
+    }
+
+    html[data-theme="dark"] {
+      --bg-page: #0F172A;
+      --bg-surface: #1E293B;
+      --bg-subtle: #273549;
+      --bg-media: #162032;
+      --emerald-soft: #0D3327;
+      --text-main: #F8FAFC;
+      --text-sec: #CBD5E1;
+      --text-muted: #94A3B8;
+      --border-strong: #475569;
+      --border-soft: #334155;
+      --shadow-hard: 0 2px 0 #070B12;
+      --header-bg: #087853;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100dvh;
+      width: 100%;
+      overflow-x: hidden;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      line-height: 1.4;
+      padding-bottom: env(safe-area-inset-bottom, 20px);
+    }
+
+    .num { font-variant-numeric: tabular-nums; }
+    .flex { display: flex; }
+    .flex-col { flex-direction: column; }
+    .flex-wrap { flex-wrap: wrap; }
+    .items-center { align-items: center; }
+    .justify-between { justify-content: space-between; }
+    .gap-1 { gap: 4px; }
+    .gap-1-5 { gap: 6px; }
+    .gap-2 { gap: 8px; }
+    .gap-3 { gap: 12px; }
+    .w-full { width: 100%; }
+    .flex-1 { flex: 1; }
+    .shrink-0 { flex-shrink: 0; }
+    .min-w-0 { min-width: 0; }
+    .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mt-1 { margin-top: 4px; }
+    .mt-2 { margin-top: 8px; }
+    .mt-3 { margin-top: 12px; }
+    .mb-1 { margin-bottom: 4px; }
+    .mb-2 { margin-bottom: 8px; }
+    .mb-3 { margin-bottom: 12px; }
+
+    /* =========================================================================
+       2. ZNAČKOVÉ LOGO REGALIO (HEADER BADGE & AUTH HERO LOCKUP)
+       ========================================================================= */
+    .brand-header-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background-color: #FFFFFF;
+      border: 1.5px solid #121926;
+      box-shadow: 0 2px 0 #121926;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      padding: 3px;
+    }
+
+    .brand-auth-badge {
+      width: 68px;
+      height: 68px;
+      border-radius: 20px;
+      background-color: #FFFFFF;
+      border: 2px solid #121926;
+      box-shadow: 0 5px 0 #121926, 0 12px 24px rgba(18, 25, 38, 0.24);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 7px;
+      margin: 0 auto 10px;
+    }
+
+    /* =========================================================================
+       3. TLAČÍTKA, VSTUPY & 100% NEPRŮHLEDNÉ NABÍDKY
+       ========================================================================= */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 13px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border-strong);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      text-decoration: none;
+      transition: transform 0.08s ease, background-color 0.14s ease;
+    }
+    .btn:active:not(:disabled) { transform: translateY(1px); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-sm { min-height: 36px; padding: 0 11px; font-size: 12.5px; border-radius: 10px; }
+    .btn-pill { border-radius: 999px; }
+    .btn-icon { width: 38px; min-width: 38px; padding: 0; }
+
+    .btn-white {
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      box-shadow: var(--shadow-hard);
+    }
+    .btn-white:hover:not(:disabled) { background-color: var(--bg-subtle); }
+
+    .btn-emerald {
+      background-color: var(--emerald);
+      color: #FFFFFF;
+      border-color: #121926;
+      box-shadow: 0 2px 0 #121926;
+    }
+    .btn-emerald:hover:not(:disabled) { background-color: var(--emerald-dark); }
+
+    .btn-coral {
+      background-color: var(--coral);
+      color: #FFFFFF;
+      border-color: #121926;
+      box-shadow: 0 2px 0 #121926;
+    }
+    .btn-coral:hover:not(:disabled) { background-color: var(--coral-dark); }
+
+    .btn-added {
+      background-color: var(--emerald-soft);
+      color: var(--emerald-dark);
+      border-color: var(--emerald);
+    }
+    html[data-theme="dark"] .btn-added {
+      color: #34D399;
+      border-color: #34D399;
+    }
+
+    .btn-ghost {
+      background-color: transparent;
+      border-color: var(--border-soft);
+      color: var(--text-main);
+    }
+    .btn-ghost:hover:not(:disabled) { background-color: var(--bg-subtle); }
+
+    .input-field {
+      width: 100%;
+      min-height: 44px;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border-strong);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      font-size: 15px;
+      font-weight: 600;
+      font-family: inherit;
+    }
+    .input-field:focus {
+      outline: 2px solid var(--emerald);
+      outline-offset: 1px;
+    }
+
+    .surface-card {
+      background-color: var(--bg-surface);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 16px;
+      box-shadow: var(--shadow-hard);
+    }
+
+    .subtle-card {
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+    }
+
+    /* =========================================================================
+       4. CELOOBRAZOVKOVÁ PŘIHLAŠOVACÍ BRÁNA PŘI SPUŠTĚNÍ (AUTH GATE)
+       ========================================================================= */
+    .auth-gate-screen {
+      min-height: 100dvh;
+      width: 100%;
+      background: linear-gradient(180deg, #00B87C 0%, #009E6A 38%, var(--bg-page) 38.2%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: calc(18px + env(safe-area-inset-top, 0px)) 14px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .auth-gate-card {
+      width: 100%;
+      max-width: 420px;
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      border: 2px solid #121926;
+      border-radius: 22px;
+      padding: 20px 18px;
+      box-shadow: 0 8px 0 #121926, 0 22px 48px rgba(0, 0, 0, 0.22);
+    }
+
+    .opaque-popover {
+      background-color: #FFFFFF !important;
+      opacity: 1 !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      border: 2px solid #121926;
+      border-radius: 16px;
+      box-shadow: 0 8px 0 #121926, 0 20px 44px rgba(0, 0, 0, 0.34);
+      color: #121926;
+      z-index: 9999 !important;
+    }
+    html[data-theme="dark"] .opaque-popover {
+      background-color: #1E293B !important;
+      border-color: #475569;
+      color: #F8FAFC;
+    }
+
+    .menu-row-btn {
+      width: 100%;
+      min-height: 42px;
+      padding: 8px 11px;
+      border-radius: 11px;
+      border: 1.5px solid transparent;
+      background-color: transparent;
+      color: inherit;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .menu-row-btn:hover { background-color: var(--bg-subtle); }
+    .menu-row-btn.is-active {
+      background-color: var(--emerald-soft);
+      border-color: var(--emerald);
+    }
+
+    /* =========================================================================
+       5. HORNÍ SMARAGDOVÁ LIŠTA & DVOŘÁDKOVÝ MOBILNÍ VÝBĚR OBCHODŮ
+       ========================================================================= */
+    .top-header {
+      background-color: var(--header-bg);
+      border-bottom: 1.5px solid var(--border-strong);
+      padding-top: env(safe-area-inset-top, 0px);
+      position: relative;
+      z-index: 900;
+    }
+
+    @media (min-width: 641px) {
+      .top-header {
+        position: sticky;
+        top: 0;
+      }
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0 14px;
+    }
+
+    .header-inner {
+      padding-top: 10px;
+      padding-bottom: 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    @media (min-width: 1024px) {
+      .container { padding: 0 20px; }
+      .header-inner {
+        flex-direction: row;
+        align-items: center;
+        gap: 14px;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .mobile-header-top {
+        padding-left: 44px;
+        min-height: 38px;
+      }
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background-color: var(--bg-surface);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 0 12px;
+      min-height: 42px;
+      flex: 1;
+      min-width: 0;
+      box-shadow: var(--shadow-hard);
+    }
+    .search-box input {
+      width: 100%;
+      border: 0;
+      outline: none;
+      background: transparent;
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      min-width: 0;
+    }
+
+    .admin-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background-color: var(--amber);
+      color: #121926;
+      border: 1px solid #121926;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+    }
+
+    .badge-counter {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 18px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background-color: var(--coral);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 800;
+    }
+
+    .store-bar {
+      background-color: var(--bg-surface);
+      border-bottom: 1.5px solid var(--border-strong);
+      position: sticky;
+      top: 0;
+      z-index: 850;
+    }
+
+    @media (min-width: 641px) {
+      .store-bar {
+        position: static;
+      }
+    }
+
+    .store-bar-inner {
+      padding-top: 9px;
+      padding-bottom: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .store-scroll-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      flex: 1;
+      min-width: 0;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .store-controls-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      position: relative;
+    }
+
+    @media (max-width: 640px) {
+      .store-bar-inner {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+      }
+      .store-scroll-row {
+        width: 100%;
+        flex: none;
+        padding-right: 12px;
+      }
+      .store-controls-row {
+        width: 100%;
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 8px;
+      }
+      .store-controls-row .sort-trigger-btn {
+        width: 100%;
+        justify-content: space-between;
+      }
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .store-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 12px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-strong);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .store-chip.is-active {
+      background-color: var(--emerald);
+      color: #FFFFFF;
+      border-color: #121926;
+      box-shadow: 0 2px 0 #121926;
+    }
+
+    .store-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      border: 1.5px solid #121926;
+      color: #FFFFFF;
+      font-size: 10px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .filter-check-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 4px 10px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border-strong);
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .filter-check-pill.is-checked {
+      background-color: var(--emerald-soft);
+      border-color: var(--emerald);
+      box-shadow: 0 2px 0 var(--emerald);
+    }
+
+    /* =========================================================================
+       6. VODOROVNÉ REGÁLY A KARTY ZBOŽÍ (S REÁLNÝMI FOTOGRAFIEMI)
+       ========================================================================= */
+    .shelf-track {
+      display: flex;
+      gap: 12px;
+      overflow-x: auto;
+      padding: 4px 14px 12px 2px;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    @media (min-width: 641px) {
+      .shelf-track { gap: 15px; }
+    }
+
+    .product-card {
+      flex: 0 0 236px;
+      width: 236px;
+      background-color: var(--bg-surface);
+      border: 1.5px solid var(--border-strong);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 9px;
+      box-shadow: var(--shadow-hard);
+      min-width: 0;
+    }
+
+    @media (min-width: 641px) {
+      .product-card {
+        flex: 0 0 256px;
+        width: 256px;
+        padding: 13px;
+        gap: 10px;
+      }
+    }
+
+    .product-card.is-best {
+      border-color: var(--emerald);
+    }
+
+    .delta-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1.5px solid #121926;
+      font-size: 11px;
+      font-weight: 800;
+      box-shadow: 0 1.5px 0 #121926;
+      flex-shrink: 0;
+    }
+    .delta-best {
+      background-color: var(--emerald);
+      color: #FFFFFF;
+    }
+    .delta-above {
+      background-color: var(--bg-subtle);
+      color: var(--text-main);
+    }
+
+    .card-media {
+      width: 100%;
+      height: 118px;
+      border-radius: 11px;
+      background-color: var(--bg-media);
+      border: 1px solid var(--border-soft);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .card-media img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .card-media-fallback {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      color: var(--text-muted);
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 8px;
+      text-align: center;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.3;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      min-height: 36px;
+      cursor: pointer;
+    }
+
+    .card-price-main {
+      font-size: 19px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.01em;
+    }
+
+    /* =========================================================================
+       7. MODÁLNÍ OKNA, KOŠÍK & RESPONZIVNÍ MOBILNÍ PRŮVODCE (SPOTLIGHT TOUR)
+       ========================================================================= */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9500;
+      background: rgba(18, 25, 38, 0.68);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9500;
+      background: rgba(18, 25, 38, 0.68);
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .drawer-panel {
+      width: 100%;
+      max-width: 460px;
+      height: 100dvh;
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      border-left: 1.5px solid var(--border-strong);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .center-modal {
+      width: 100%;
+      max-width: 540px;
+      max-height: 92dvh;
+      background-color: var(--bg-surface);
+      color: var(--text-main);
+      border: 2px solid var(--border-strong);
+      border-radius: 18px;
+      box-shadow: 0 8px 0 #121926, 0 24px 52px rgba(0, 0, 0, 0.42);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .modal-head {
+      padding: 13px 16px;
+      border-bottom: 1.5px solid var(--border-strong);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .modal-body {
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    html.tour-locked, body.tour-locked {
+      overflow: hidden !important;
+      touch-action: none !important;
+    }
+
+    .tour-shield {
+      position: fixed;
+      inset: 0;
+      z-index: 9100;
+      background: rgba(18, 25, 38, 0.52);
+    }
+
+    .tour-ring {
+      position: fixed;
+      z-index: 9200;
+      pointer-events: none;
+      border-radius: 14px;
+      box-shadow: 0 0 0 3px #00B87C, 0 0 0 7px rgba(0, 184, 124, 0.35), 0 0 0 9999px rgba(18, 25, 38, 0.62);
+      transition: all 0.2s ease;
+    }
+
+    .tour-card {
+      position: fixed;
+      z-index: 9300;
+      width: min(380px, calc(100vw - 24px));
+      background-color: #FFFFFF;
+      color: #121926;
+      border: 2px solid #121926;
+      border-radius: 20px;
+      padding: 16px;
+      box-shadow: 0 8px 0 #121926, 0 20px 44px rgba(0, 0, 0, 0.42);
+    }
+    html[data-theme="dark"] .tour-card {
+      background-color: #1E293B;
+      color: #F8FAFC;
+      border-color: #475569;
+    }
+
+    @media (max-width: 640px) {
+      .desktop-only { display: none !important; }
+      .tour-card {
+        left: 12px !important;
+        right: 12px !important;
+        width: auto !important;
+      }
+    }
+    @media (min-width: 641px) {
+      .mobile-only { display: none !important; }
+    }
+
+    #toast-box {
+      position: fixed;
+      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10000;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="tour-root"></div>
+  <div id="toast-box" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // =======================================================================
+      // 1. SUPABASE KONFIGURACE, ADMIN ÚČET (lukas / borec1234) & KATALOG
+      // =======================================================================
+      var SUPABASE_URL = 'https://qhwcdomoviuftvaxdbzf.supabase.co';
+      var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFod2Nkb21vdml1ZnR2YXhkYnpmIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcwODc1MjAsImV4cCI6MjExMjY2MzUyMH0.k3pqoZAzjpKtxJmUoAYG34R83Kv4lSr3skVADkbiRKg';
+      var DEFAULT_ROOM = 'regalio-rodina';
+      var ADMIN_INBOX_ROOM = 'regalio-admin-inbox';
+      var ADMIN_USER = 'lukas';
+      var ADMIN_PASS = 'borec1234';
+      var ADMIN_NAME = 'Lukáš (Admin)';
+
+      var LS_STATE = 'regalio_app_state_v29';
+      var LS_SESSION = 'regalio_session_v29';
+      var LS_USERS = 'regalio_users_v29';
+      var LS_FEEDBACK = 'regalio_feedback_v29';
+      var LS_ROOM = 'regalio_room_v29';
+      var LS_TOUR_DONE = 'regalio_tour_seen_v29';
+
+      // Vektorový znak Regalio přesně podle brand manuálu (cenovka + 3 regály + oranžová šipka poklesu)
+      function getRegalioLogoSVG(sizePx) {
+        var sz = sizePx || 26;
+        return (
+          '<svg width="' + sz + '" height="' + sz + '" viewBox="0 0 72 90" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+            '<path d="M23 5 H46 L61 20 V64 H66 L50 85 L34 64 H39 V61 H14 C9.6 61 6 57.4 6 53 V22 L23 5 Z" fill="#00B87C"/>' +
+            '<path d="M44 5 H46 L61 20 V64 H66 L50 85 L34 64 H39 V37 L44 29 V5 Z" fill="#FF623E"/>' +
+            '<rect x="11" y="29" width="32" height="6.5" rx="2" fill="#2ED591"/>' +
+            '<rect x="11" y="40.5" width="27" height="6.5" rx="2" fill="#2ED591"/>' +
+            '<rect x="11" y="52" width="27" height="6.5" rx="2" fill="#2ED591"/>' +
+            '<path d="M23 5 H46 L61 20 V64 H66 L50 85 L34 64 H39 V61 H14 C9.6 61 6 57.4 6 53 V22 L23 5 Z" stroke="#121926" stroke-width="5.2" stroke-linejoin="round"/>' +
+            '<line x1="11" y1="28.5" x2="43" y2="28.5" stroke="#121926" stroke-width="4.2" stroke-linecap="round"/>' +
+            '<line x1="11" y1="40" x2="38" y2="40" stroke="#121926" stroke-width="4.2" stroke-linecap="round"/>' +
+            '<line x1="11" y1="51.5" x2="38" y2="51.5" stroke="#121926" stroke-width="4.2" stroke-linecap="round"/>' +
+            '<circle cx="34.5" cy="17.5" r="4.8" fill="#FFFFFF" stroke="#121926" stroke-width="3.6"/>' +
+          '</svg>'
+        );
+      }
+
+      var STORES = [
+        { id: 'lidl', name: 'Lidl', short: 'L', color: '#0050AA' },
+        { id: 'kaufland', name: 'Kaufland', short: 'K', color: '#E10915' },
+        { id: 'penny', name: 'Penny', short: 'P', color: '#CD1719' },
+        { id: 'albert', name: 'Albert', short: 'A', color: '#0072CE' },
+        { id: 'billa', name: 'Billa', short: 'B', color: '#E30613' },
+        { id: 'tesco', name: 'Tesco', short: 'T', color: '#00539F' },
+        { id: 'globus', name: 'Globus', short: 'G', color: '#E65100' },
+        { id: 'jip', name: 'JIP', short: 'J', color: '#D97706' }
+      ];
+
+      var CATEGORIES = [
+        { id: 'all', name: 'Vše', icon: '🛒' },
+        { id: 'dairy', name: 'Mléčné & vejce', icon: '🥚' },
+        { id: 'meat', name: 'Maso, uzeniny & ryby', icon: '🥩' },
+        { id: 'produce', name: 'Ovoce & zelenina', icon: '🍌' },
+        { id: 'bakery', name: 'Pečivo', icon: '🥐' },
+        { id: 'pantry', name: 'Trvanlivé & nápoje', icon: '☕' },
+        { id: 'drugstore', name: 'Drogerie', icon: '🧴' }
+      ];
+
+      var SORT_OPTIONS = [
+        { id: 'score', label: 'Podle cenového skóre', hint: 'Nejvýhodnější akce vůči minimu (0 %)' },
+        { id: 'unit_asc', label: 'Nejnižší jednotková cena', hint: 'Férové srovnání Kč/kg, Kč/l, Kč/ks' },
+        { id: 'price_asc', label: 'Nejnižší celková cena', hint: 'Od nejlevnějšího kusu u pokladny' },
+        { id: 'savings_desc', label: 'Nejvyšší úspora', hint: 'Největší sleva oproti běžné ceně' }
+      ];
+
+      var INITIAL_PRODUCTS = [
+        {
+          id: 'p_vejce',
+          name: 'Vejce čerstvá M • karton',
+          category: 'dairy',
+          packLabel: '30 ks',
+          unitAmount: 30,
+          unitType: 'ks',
+          image: 'https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o1', storeId: 'jip', price: 89.70, validTo: '18. 12.' },
+            { id: 'o2', storeId: 'kaufland', price: 99.90, validTo: '16. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 114.90 },
+            { date: '25. 11.', price: 104.90 },
+            { date: '02. 12.', price: 96.90 },
+            { date: '12. 12.', price: 89.70 }
+          ]
+        },
+        {
+          id: 'p_maslo',
+          name: 'Jihočeské máslo čerstvé',
+          category: 'dairy',
+          packLabel: '250 g',
+          unitAmount: 0.25,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1589985270826-4b7bb135bc9d?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o3', storeId: 'penny', price: 36.90, validTo: '16. 12.' },
+            { id: 'o4', storeId: 'lidl', price: 39.90, validTo: '15. 12.' },
+            { id: 'o5', storeId: 'albert', price: 44.90, validTo: '17. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 54.90 },
+            { date: '25. 11.', price: 46.90 },
+            { date: '02. 12.', price: 41.90 },
+            { date: '12. 12.', price: 36.90 }
+          ]
+        },
+        {
+          id: 'p_banany',
+          name: 'Banány volné 1. jakost',
+          category: 'produce',
+          packLabel: '1 kg',
+          unitAmount: 1,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o9', storeId: 'lidl', price: 19.90, validTo: '15. 12.' },
+            { id: 'o10', storeId: 'penny', price: 21.90, validTo: '16. 12.' },
+            { id: 'o11', storeId: 'billa', price: 24.90, validTo: '17. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 32.90 },
+            { date: '25. 11.', price: 27.90 },
+            { date: '02. 12.', price: 22.90 },
+            { date: '12. 12.', price: 19.90 }
+          ]
+        },
+        {
+          id: 'p_kure',
+          name: 'Kuřecí prsní řízky chlazené',
+          category: 'meat',
+          packLabel: '1 kg',
+          unitAmount: 1,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1604503468506-a8da13d82791?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o6', storeId: 'kaufland', price: 119.90, validTo: '16. 12.' },
+            { id: 'o7', storeId: 'lidl', price: 124.90, validTo: '15. 12.' },
+            { id: 'o8', storeId: 'tesco', price: 139.90, validTo: '17. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 159.90 },
+            { date: '25. 11.', price: 144.90 },
+            { date: '02. 12.', price: 129.90 },
+            { date: '12. 12.', price: 119.90 }
+          ]
+        },
+        {
+          id: 'p_losos',
+          name: 'Losos obecný filet s kůží',
+          category: 'meat',
+          packLabel: '300 g',
+          unitAmount: 0.3,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o23', storeId: 'lidl', price: 109.90, validTo: '15. 12.' },
+            { id: 'o24', storeId: 'globus', price: 119.90, validTo: '17. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 149.90 },
+            { date: '25. 11.', price: 134.90 },
+            { date: '02. 12.', price: 119.90 },
+            { date: '12. 12.', price: 109.90 }
+          ]
+        },
+        {
+          id: 'p_mleko',
+          name: 'Trvanlivé polotučné mléko 1,5 %',
+          category: 'dairy',
+          packLabel: '1 l',
+          unitAmount: 1,
+          unitType: 'l',
+          image: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o12', storeId: 'tesco', price: 13.90, validTo: '16. 12.' },
+            { id: 'o13', storeId: 'lidl', price: 14.90, validTo: '15. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 21.90 },
+            { date: '25. 11.', price: 18.90 },
+            { date: '02. 12.', price: 15.90 },
+            { date: '12. 12.', price: 13.90 }
+          ]
+        },
+        {
+          id: 'p_chleb',
+          name: 'Chléb Šumava konzumní krájený',
+          category: 'bakery',
+          packLabel: '1 200 g',
+          unitAmount: 1.2,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o21', storeId: 'penny', price: 29.90, validTo: '16. 12.' },
+            { id: 'o22', storeId: 'albert', price: 32.90, validTo: '17. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 39.90 },
+            { date: '25. 11.', price: 36.90 },
+            { date: '02. 12.', price: 33.90 },
+            { date: '12. 12.', price: 29.90 }
+          ]
+        },
+        {
+          id: 'p_tvaroh',
+          name: 'Tvaroh odtučněný vanička',
+          category: 'dairy',
+          packLabel: '250 g',
+          unitAmount: 0.25,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o14', storeId: 'kaufland', price: 13.90, validTo: '16. 12.' },
+            { id: 'o15', storeId: 'albert', price: 15.90, validTo: '17. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 21.90 },
+            { date: '25. 11.', price: 17.90 },
+            { date: '02. 12.', price: 15.90 },
+            { date: '12. 12.', price: 13.90 }
+          ]
+        },
+        {
+          id: 'p_kava',
+          name: 'Zrnková káva Crema Arabica',
+          category: 'pantry',
+          packLabel: '1 kg',
+          unitAmount: 1,
+          unitType: 'kg',
+          image: 'https://images.unsplash.com/photo-1559056199-641a0ac8b55e?auto=format&fit=crop&w=640&q=80',
+          offers: [
+            { id: 'o18', storeId: 'globus', price: 279.00, validTo: '17. 12.' },
+            { id: 'o19', storeId: 'tesco', price: 299.00, validTo: '17. 12.' },
+            { id: 'o20', storeId: 'albert', price: 319.00, validTo: '16. 12.' }
+          ],
+          history: [
+            { date: '18. 11.', price: 369.00 },
+            { date: '25. 11.', price: 339.00 },
+            { date: '02. 12.', price: 299.00 },
+            { date: '12. 12.', price: 279.00 }
+          ]
+        }
+      ];
+
+      // =======================================================================
+      // 2. SAFE STORAGE (localStorage -> sessionStorage -> paměť) & PURE-JS HASH
+      // =======================================================================
+      var memoryStorage = {};
+
+      var safeStorage = {
+        getItem: function (key) {
+          try {
+            if (window.localStorage) {
+              var v1 = window.localStorage.getItem(key);
+              if (v1 !== null) return v1;
+            }
+          } catch (e1) {}
+          try {
+            if (window.sessionStorage) {
+              var v2 = window.sessionStorage.getItem(key);
+              if (v2 !== null) return v2;
+            }
+          } catch (e2) {}
+          return Object.prototype.hasOwnProperty.call(memoryStorage, key) ? memoryStorage[key] : null;
+        },
+        setItem: function (key, val) {
+          var s = String(val);
+          memoryStorage[key] = s;
+          try {
+            if (window.localStorage) window.localStorage.setItem(key, s);
+          } catch (e1) {}
+          try {
+            if (window.sessionStorage) window.sessionStorage.setItem(key, s);
+          } catch (e2) {}
+        },
+        removeItem: function (key) {
+          delete memoryStorage[key];
+          try {
+            if (window.localStorage) window.localStorage.removeItem(key);
+          } catch (e1) {}
+          try {
+            if (window.sessionStorage) window.sessionStorage.removeItem(key);
+          } catch (e2) {}
+        }
+      };
+
+      function safeGetJSON(key, fallback) {
+        try {
+          var raw = safeStorage.getItem(key);
+          if (!raw) return fallback;
+          var parsed = JSON.parse(raw);
+          return parsed == null ? fallback : parsed;
+        } catch (e) {
+          return fallback;
+        }
+      }
+
+      function safeSetJSON(key, val) {
+        try {
+          safeStorage.setItem(key, JSON.stringify(val));
+        } catch (e) {}
+      }
+
+      function sha256PureJS(ascii) {
+        function rightRotate(value, amount) {
+          return (value >>> amount) | (value << (32 - amount));
+        }
+        var maxWord = Math.pow(2, 32);
+        var i, j;
+        var result = '';
+        var words = [];
+        var utf8 = unescape(encodeURIComponent(String(ascii)));
+        var asciiBitLength = utf8.length * 8;
+        var hash = [
+          0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+          0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19
+        ];
+        var k = [
+          0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+          0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+          0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+          0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+          0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+          0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+          0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+          0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+        ];
+
+        utf8 += '\x80';
+        while (utf8.length % 64 - 56) utf8 += '\x00';
+        for (i = 0; i < utf8.length; i++) {
+          j = utf8.charCodeAt(i);
+          words[i >> 2] |= j << ((3 - i) % 4) * 8;
+        }
+        words[words.length] = ((asciiBitLength / maxWord) | 0);
+        words[words.length] = (asciiBitLength | 0);
+
+        for (j = 0; j < words.length;) {
+          var w = words.slice(j, j += 16);
+          var oldHash = hash.slice(0);
+          for (i = 0; i < 64; i++) {
+            var w15 = w[i - 15], w2 = w[i - 2];
+            var a = hash[0], e = hash[4];
+            var temp1 = hash[7]
+              + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+              + ((e & hash[5]) ^ ((~e) & hash[6]))
+              + k[i]
+              + (w[i] = (i < 16) ? w[i] : (
+                  w[i - 16]
+                  + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3))
+                  + w[i - 7]
+                  + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))
+                ) | 0
+              );
+            var temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22))
+              + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+            hash = [(temp1 + temp2) | 0].concat(hash);
+            hash[4] = (hash[4] + temp1) | 0;
+            hash.pop();
+          }
+          for (i = 0; i < 8; i++) {
+            hash[i] = (hash[i] + oldHash[i]) | 0;
+          }
+        }
+        for (i = 0; i < 8; i++) {
+          for (j = 3; j + 1; j--) {
+            var b = (hash[i] >> (j * 8)) & 255;
+            result += ((b < 16) ? '0' : '') + b.toString(16);
+          }
+        }
+        return result;
+      }
+
+      function computePasswordHash(password, salt) {
+        return sha256PureJS(String(salt || 'regalio_salt') + ':' + String(password || ''));
+      }
+
+      function esc(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function fmtPrice(num) {
+        var n = Number(num) || 0;
+        return n.toFixed(2).replace('.', ',') + ' Kč';
+      }
+
+      function getStore(storeId) {
+        for (var i = 0; i < STORES.length; i++) {
+          if (STORES[i].id === storeId) return STORES[i];
+        }
+        return { id: storeId, name: String(storeId || 'Obchod').toUpperCase(), short: '?', color: '#475569' };
+      }
+
+      function getCategoryMeta(catId) {
+        for (var i = 0; i < CATEGORIES.length; i++) {
+          if (CATEGORIES[i].id === catId) return CATEGORIES[i];
+        }
+        return { id: catId, name: 'Potraviny', icon: '🛒' };
+      }
+
+      function getProductStats(product) {
+        var offers = Array.isArray(product.offers) && product.offers.length
+          ? product.offers.slice().sort(function (a, b) { return a.price - b.price; })
+          : [{ id: 'tmp', storeId: 'lidl', price: 0, validTo: '' }];
+        var bestOffer = offers[0];
+        var histPrices = (Array.isArray(product.history) ? product.history : []).map(function (h) { return Number(h.price) || 0; }).filter(function (v) { return v > 0; });
+        var offerPrices = offers.map(function (o) { return Number(o.price) || 0; }).filter(function (v) { return v > 0; });
+        var allPrices = histPrices.concat(offerPrices);
+        var minPrice = allPrices.length ? Math.min.apply(null, allPrices) : bestOffer.price;
+        var maxPrice = allPrices.length ? Math.max.apply(null, allPrices) : bestOffer.price;
+        var deltaPct = minPrice > 0 ? Math.max(0, Math.round(((bestOffer.price - minPrice) / minPrice) * 100)) : 0;
+        var unitPrice = product.unitAmount > 0 ? (bestOffer.price / product.unitAmount) : bestOffer.price;
+        var savings = Math.max(0, maxPrice - bestOffer.price);
+        return {
+          offers: offers,
+          bestOffer: bestOffer,
+          minPrice: minPrice,
+          maxPrice: maxPrice,
+          deltaPct: deltaPct,
+          unitPrice: unitPrice,
+          savings: savings
+        };
+      }
+
+      // =======================================================================
+      // 3. STAV APLIKACE (BEZ RELACE SE OTEVŘE POVINNÁ PŘIHLAŠOVACÍ BRÁNA)
+      // =======================================================================
+      var rawSession = safeGetJSON(LS_SESSION, null);
+      var validSession = (rawSession && rawSession.username) ? rawSession : null;
+      var savedData = safeGetJSON(LS_STATE, null);
+      var savedRoom = safeStorage.getItem(LS_ROOM) || DEFAULT_ROOM;
+
+      var state = {
+        theme: (savedData && savedData.theme === 'dark') ? 'dark' : 'light',
+        session: validSession,
+        authTab: 'login',
+        authBusy: false,
+        authError: '',
+        authLoginUsername: '',
+        authRegDisplay: '',
+        authRegUsername: '',
+        staySignedIn: true,
+
+        roomCode: savedRoom,
+        cloudLastText: 'Synchronizováno se Supabase',
+        cloudModalOpen: false,
+
+        products: (savedData && Array.isArray(savedData.products) && savedData.products.length) ? savedData.products : INITIAL_PRODUCTS,
+        cart: (savedData && Array.isArray(savedData.cart)) ? savedData.cart : [
+          { productId: 'p_maslo', storeId: 'penny', qty: 2, checked: false },
+          { productId: 'p_banany', storeId: 'lidl', qty: 1, checked: false }
+        ],
+        budget: (savedData && typeof savedData.budget === 'number') ? savedData.budget : 1500,
+        familyList: (savedData && Array.isArray(savedData.familyList)) ? savedData.familyList : [
+          { id: 'f1', text: 'Čerstvé rohlíky 10 ks', author: 'Pavla', done: false },
+          { id: 'f2', text: 'Plnotučné mléko 2×', author: 'Lukáš', done: false }
+        ],
+        priceWatches: (savedData && Array.isArray(savedData.priceWatches)) ? savedData.priceWatches : [
+          { productId: 'p_maslo', targetPrice: 39.00, watchMin: true }
+        ],
+
+        activeView: 'catalog',
+        selectedStores: [],
+        filtersOpen: false,
+        activeCategory: 'all',
+        onlyBestPrices: false,
+        onlyInCart: false,
+        maxPrice: '',
+        sortBy: 'score',
+        searchQuery: '',
+
+        moreMenuOpen: false,
+        sortMenuOpen: false,
+        cartOpen: false,
+        compareProductId: null,
+        shareProductId: null,
+        shareRecipient: 'Pavla',
+
+        feedbackModalOpen: false,
+        feedbackCategory: 'Nápad',
+        feedbackFilter: 'all',
+        feedbackBusy: false,
+        feedbackItems: safeGetJSON(LS_FEEDBACK, []),
+
+        tourActive: false,
+        tourStep: 0
+      };
+
+      function isAdmin() {
+        return Boolean(
+          state.session &&
+          (state.session.role === 'admin' || String(state.session.username || '').trim().toLowerCase() === ADMIN_USER)
+        );
+      }
+
+      function persistAll(pushCloud) {
+        safeSetJSON(LS_STATE, {
+          theme: state.theme,
+          products: state.products,
+          cart: state.cart,
+          budget: state.budget,
+          familyList: state.familyList,
+          priceWatches: state.priceWatches
+        });
+        safeSetJSON(LS_FEEDBACK, state.feedbackItems);
+        safeStorage.setItem(LS_ROOM, state.roomCode);
+        if (pushCloud) pushRoomToSupabase();
+      }
+
+      function markTourSeen() {
+        state.tourActive = false;
+        safeStorage.setItem(LS_TOUR_DONE, '1');
+      }
+
+      // =======================================================================
+      // 4. SUPABASE REST SYNCHRONIZACE & ADMIN SCHRÁNKA FEEDBACKU
+      // =======================================================================
+      function sbFetch(path, options) {
+        var opts = options || {};
+        var headers = Object.assign({
+          'apikey': SUPABASE_ANON_KEY,
+          'Authorization': 'Bearer ' + SUPABASE_ANON_KEY,
+          'Content-Type': 'application/json'
+        }, opts.headers || {});
+        return fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({}, opts, { headers: headers }));
+      }
+
+      function seedBuiltinAdmin() {
+        var hash = computePasswordHash(ADMIN_PASS, 'regalio_salt');
+        var users = safeGetJSON(LS_USERS, []).filter(function (u) {
+          return String(u.username || '').toLowerCase() !== ADMIN_USER;
+        });
+        users.unshift({
+          username: ADMIN_USER,
+          displayName: ADMIN_NAME,
+          passwordHash: hash,
+          role: 'admin'
+        });
+        safeSetJSON(LS_USERS, users);
+
+        sbFetch('regalio_users?on_conflict=username', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify([{
+            username: ADMIN_USER,
+            display_name: ADMIN_NAME,
+            password_hash: hash,
+            room_code: state.roomCode || DEFAULT_ROOM
+          }])
+        }).catch(function () {});
+      }
+
+      function pushRoomToSupabase() {
+        return sbFetch('regalio_rooms?on_conflict=room_code', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify([{
+            room_code: state.roomCode || DEFAULT_ROOM,
+            payload: {
+              products: state.products,
+              cart: state.cart,
+              budget: state.budget,
+              familyList: state.familyList,
+              priceWatches: state.priceWatches,
+              updatedAt: new Date().toISOString()
+            },
+            updated_at: new Date().toISOString()
+          }])
+        }).then(function (res) {
+          if (res.ok) {
+            state.cloudLastText = 'Uloženo v cloudu (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
+          }
+        }).catch(function () {
+          state.cloudLastText = 'Uloženo lokálně v zařízení';
+        });
+      }
+
+      function pullRoomFromSupabase(showMsg) {
+        return sbFetch('regalio_rooms?room_code=eq.' + encodeURIComponent(state.roomCode || DEFAULT_ROOM) + '&select=payload,updated_at', {
+          method: 'GET'
+        }).then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return res.json();
+        }).then(function (rows) {
+          state.cloudLastText = 'Synchronizováno (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
+          if (Array.isArray(rows) && rows.length && rows[0].payload) {
+            var p = rows[0].payload;
+            if (Array.isArray(p.products) && p.products.length) state.products = p.products;
+            if (Array.isArray(p.cart)) state.cart = p.cart;
+            if (Array.isArray(p.familyList)) state.familyList = p.familyList;
+            if (Array.isArray(p.priceWatches)) state.priceWatches = p.priceWatches;
+            if (typeof p.budget === 'number') state.budget = p.budget;
+            persistAll(false);
+            render();
+          }
+          if (showMsg) showToast('Synchronizace se Supabase proběhla v pořádku');
+        }).catch(function () {
+          if (showMsg) showToast('Pracuješ v lokálním režimu');
+        });
+      }
+
+      function mergeFeedback(a, b) {
+        var map = {};
+        (a || []).forEach(function (item) { if (item && item.id) map[item.id] = item; });
+        (b || []).forEach(function (item) {
+          if (!item || !item.id) return;
+          if (!map[item.id]) map[item.id] = item;
+          else map[item.id] = Object.assign({}, map[item.id], item, { resolved: Boolean(map[item.id].resolved || item.resolved) });
+        });
+        return Object.keys(map).map(function (k) { return map[k]; }).sort(function (x, y) {
+          return String(y.createdAt || '').localeCompare(String(x.createdAt || ''));
+        });
+      }
+
+      function pullAdminFeedback(notify) {
+        state.feedbackBusy = true;
+        render();
+        var pRoom = sbFetch('regalio_rooms?room_code=eq.' + encodeURIComponent(ADMIN_INBOX_ROOM) + '&select=payload', { method: 'GET' })
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (rows) {
+            return (Array.isArray(rows) && rows.length && rows[0].payload && Array.isArray(rows[0].payload.items)) ? rows[0].payload.items : [];
+          }).catch(function () { return []; });
+
+        var pTable = sbFetch('regalio_feedback?select=id,room_code,username,category,message,meta,created_at&order=created_at.desc', { method: 'GET' })
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (rows) {
+            if (!Array.isArray(rows)) return [];
+            return rows.map(function (row) {
+              var m = row.meta || {};
+              return {
+                id: row.id,
+                authorUsername: row.username || 'tester',
+                authorName: m.displayName || row.username || 'Tester',
+                category: row.category || 'Nápad',
+                message: row.message || '',
+                viewport: m.viewport || '',
+                createdAt: row.created_at || new Date().toISOString(),
+                resolved: Boolean(m.resolved)
+              };
+            });
+          }).catch(function () { return []; });
+
+        return Promise.all([pRoom, pTable]).then(function (res) {
+          state.feedbackItems = mergeFeedback(state.feedbackItems, mergeFeedback(res[0], res[1]));
+          safeSetJSON(LS_FEEDBACK, state.feedbackItems);
+          state.feedbackBusy = false;
+          render();
+          if (notify) showToast('Schránka aktualizována (' + state.feedbackItems.length + ')');
+        }).catch(function () {
+          state.feedbackBusy = false;
+          render();
+        });
+      }
+
+      function saveAdminInboxToSupabase(list) {
+        return sbFetch('regalio_rooms?on_conflict=room_code', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify([{
+            room_code: ADMIN_INBOX_ROOM,
+            payload: { owner: ADMIN_USER, items: list, updatedAt: new Date().toISOString() },
+            updated_at: new Date().toISOString()
+          }])
+        }).catch(function () {});
+      }
+
+      // =======================================================================
+      // 5. POVINNÉ PŘIHLAŠOVÁNÍ (lukas / borec1234 + REGISTRACE + SPUŠTĚNÍ TOUR)
+      // =======================================================================
+      function finishLogin(sessionObj, shouldPersist) {
+        state.session = sessionObj;
+        state.authBusy = false;
+        state.authError = '';
+        state.activeView = 'catalog';
+        if (shouldPersist !== false) {
+          safeSetJSON(LS_SESSION, sessionObj);
+        } else {
+          safeStorage.removeItem(LS_SESSION);
+        }
+        if (safeStorage.getItem(LS_TOUR_DONE) !== '1') {
+          state.tourActive = true;
+          state.tourStep = 0;
+        }
+        render();
+        pullRoomFromSupabase(false);
+        if (isAdmin()) {
+          pullAdminFeedback(false);
+          showToast('Přihlášen jako ' + ADMIN_NAME + ' ✓');
+        } else {
+          showToast('Vítej v Regaliu, ' + sessionObj.displayName + '!');
+        }
+      }
+
+      function handleLoginSubmit(ev) {
+        ev.preventDefault();
+        var f = ev.target;
+        var username = String(f.username.value || '').trim().toLowerCase();
+        var password = String(f.password.value || '');
+        var stay = f.staySignedIn ? Boolean(f.staySignedIn.checked) : true;
+        state.authLoginUsername = username;
+        state.staySignedIn = stay;
+
+        if (!username || !password) {
+          state.authError = 'Zadej prosím uživatelské jméno i heslo.';
+          render();
+          return;
+        }
+
+        if (username === ADMIN_USER) {
+          if (password === ADMIN_PASS) {
+            seedBuiltinAdmin();
+            finishLogin({
+              username: ADMIN_USER,
+              displayName: ADMIN_NAME,
+              role: 'admin',
+              loggedAt: new Date().toISOString()
+            }, stay);
+            return;
+          } else {
+            state.authBusy = false;
+            state.authError = 'Nesprávné heslo pro účet lukas.';
+            render();
+            return;
+          }
+        }
+
+        var passHash = computePasswordHash(password, 'regalio_salt');
+        var locals = safeGetJSON(LS_USERS, []);
+        var foundLocal = locals.find(function (u) {
+          return String(u.username || '').trim().toLowerCase() === username && u.passwordHash === passHash;
+        });
+
+        if (foundLocal) {
+          finishLogin({
+            username: foundLocal.username,
+            displayName: foundLocal.displayName || foundLocal.username,
+            role: foundLocal.role || 'tester',
+            loggedAt: new Date().toISOString()
+          }, stay);
+          return;
+        }
+
+        state.authBusy = true;
+        state.authError = '';
+        render();
+
+        sbFetch('regalio_users?username=eq.' + encodeURIComponent(username) + '&select=username,display_name,password_hash', { method: 'GET' })
+          .then(function (r) {
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            return r.json();
+          })
+          .then(function (rows) {
+            if (Array.isArray(rows) && rows.length && rows[0].password_hash === passHash) {
+              var u = rows[0];
+              locals.push({ username: u.username, displayName: u.display_name || u.username, passwordHash: passHash, role: 'tester' });
+              safeSetJSON(LS_USERS, locals);
+              finishLogin({
+                username: u.username,
+                displayName: u.display_name || u.username,
+                role: 'tester',
+                loggedAt: new Date().toISOString()
+              }, stay);
+            } else {
+              state.authBusy = false;
+              state.authError = 'Účet „' + username + '“ nebyl nalezen nebo nesouhlasí heslo. Pokud ještě účet nemáš, přepni nahoře na „Vytvořit účet“.';
+              render();
+            }
+          })
+          .catch(function () {
+            state.authBusy = false;
+            state.authError = 'Účet „' + username + '“ nebyl nalezen. Přepni nahoře na „Vytvořit účet“ a zaregistruj se.';
+            render();
+          });
+      }
+
+      function handleRegisterSubmit(ev) {
+        ev.preventDefault();
+        var f = ev.target;
+        var displayName = String(f.displayName.value || '').trim();
+        var username = String(f.username.value || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+        var password = String(f.password.value || '');
+        var stay = f.staySignedIn ? Boolean(f.staySignedIn.checked) : true;
+        state.authRegDisplay = displayName;
+        state.authRegUsername = username;
+        state.staySignedIn = stay;
+
+        if (!displayName) {
+          state.authError = 'Vyplň prosím své jméno nebo přezdívku.';
+          render();
+          return;
+        }
+        if (!username || username.length < 2) {
+          state.authError = 'Přihlašovací jméno musí mít alespoň 2 znaky (písmena nebo čísla).';
+          render();
+          return;
+        }
+        if (password.length < 4) {
+          state.authError = 'Heslo musí mít alespoň 4 znaky.';
+          render();
+          return;
+        }
+        if (username === ADMIN_USER) {
+          state.authError = 'Uživatelské jméno „lukas“ je vyhrazeno pro administrátora.';
+          render();
+          return;
+        }
+
+        var passHash = computePasswordHash(password, 'regalio_salt');
+        var locals = safeGetJSON(LS_USERS, []).filter(function (u) {
+          return String(u.username || '').toLowerCase() !== username;
+        });
+        locals.push({ username: username, displayName: displayName, passwordHash: passHash, role: 'tester' });
+        safeSetJSON(LS_USERS, locals);
+
+        sbFetch('regalio_users?on_conflict=username', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify([{
+            username: username,
+            display_name: displayName,
+            password_hash: passHash,
+            room_code: state.roomCode || DEFAULT_ROOM
+          }])
+        }).catch(function () {});
+
+        finishLogin({
+          username: username,
+          displayName: displayName,
+          role: 'tester',
+          loggedAt: new Date().toISOString()
+        }, stay);
+      }
+
+      function logoutUser() {
+        safeStorage.removeItem(LS_SESSION);
+        state.session = null;
+        state.authTab = 'login';
+        state.authError = '';
+        state.moreMenuOpen = false;
+        state.cartOpen = false;
+        state.feedbackModalOpen = false;
+        state.tourActive = false;
+        state.activeView = 'catalog';
+        render();
+        showToast('Odhlášeno z tohoto zařízení');
+      }
+
+      // =======================================================================
+      // 6. VYKRESLENÍ CELOOBRAZOVKOVÉ PŘIHLAŠOVACÍ BRÁNY S LOGEM REGALIO
+      // =======================================================================
+      function renderLoginGate() {
+        return (
+          '<div class="auth-gate-screen">' +
+            '<div style="text-align:center;color:#FFFFFF;margin-bottom:16px;">' +
+              '<div class="brand-auth-badge">' + getRegalioLogoSVG(46) + '</div>' +
+              '<div style="font-size:32px;font-weight:900;letter-spacing:-0.03em;line-height:1.05;">Regalio</div>' +
+              '<div style="font-size:11px;font-weight:800;letter-spacing:0.12em;opacity:0.95;margin-top:4px;text-transform:uppercase;">SMART SHELF &amp; PRICE TRACKER</div>' +
+            '</div>' +
+
+            '<div class="auth-gate-card" role="main">' +
+              '<div style="margin-bottom:14px;">' +
+                '<h1 style="margin:0;font-size:19px;font-weight:800;">Přihlášení do aplikace</h1>' +
+                '<p style="margin:3px 0 0;font-size:12.5px;color:var(--text-muted);">Pro vstup se přihlas svým účtem nebo si vytvoř nový profil testera.</p>' +
+              '</div>' +
+
+              '<div class="flex gap-2 mb-3">' +
+                '<button type="button" data-auth-tab="login" class="btn flex-1 ' + (state.authTab === 'login' ? 'btn-emerald' : 'btn-white') + '">Přihlásit se</button>' +
+                '<button type="button" data-auth-tab="register" class="btn flex-1 ' + (state.authTab === 'register' ? 'btn-emerald' : 'btn-white') + '">Vytvořit účet</button>' +
+              '</div>' +
+
+              (state.authError
+                ? '<div style="padding:10px 12px;border-radius:11px;background:#FEE2E2;color:#991B1B;border:1.5px solid #EF4444;font-size:12.5px;font-weight:700;margin-bottom:12px;">' + esc(state.authError) + '</div>'
+                : '') +
+
+              (state.authTab === 'login'
+                ? '<form id="login-form" class="flex flex-col" style="gap:11px;">' +
+                    '<div>' +
+                      '<label for="login-username" style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">Uživatelské jméno</label>' +
+                      '<input id="login-username" type="text" name="username" value="' + esc(state.authLoginUsername) + '" required autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Zadej uživatelské jméno" class="input-field" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label for="login-password" style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">Heslo</label>' +
+                      '<input id="login-password" type="password" name="password" required autocomplete="current-password" placeholder="Zadej heslo" class="input-field" />' +
+                    '</div>' +
+                    '<label style="display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;cursor:pointer;padding:2px 0;">' +
+                      '<input type="checkbox" name="staySignedIn" ' + (state.staySignedIn ? 'checked' : '') + ' style="width:18px;height:18px;accent-color:var(--emerald);cursor:pointer;" />' +
+                      '<span>Zůstat přihlášen na tomto zařízení</span>' +
+                    '</label>' +
+                    '<button type="submit" ' + (state.authBusy ? 'disabled' : '') + ' class="btn btn-emerald w-full" style="min-height:46px;font-size:15px;">' +
+                      (state.authBusy ? 'Ověřuji přihlášení...' : 'Přihlásit se do Regalia →') +
+                    '</button>' +
+                  '</form>'
+                : '<form id="register-form" class="flex flex-col" style="gap:11px;">' +
+                    '<div>' +
+                      '<label for="reg-display" style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">Tvé jméno / přezdívka</label>' +
+                      '<input id="reg-display" type="text" name="displayName" value="' + esc(state.authRegDisplay) + '" required placeholder="např. Pavla, Honza, Tomáš..." class="input-field" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label for="reg-username" style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">Přihlašovací jméno</label>' +
+                      '<input id="reg-username" type="text" name="username" value="' + esc(state.authRegUsername) + '" required autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="např. pavla" class="input-field" />' +
+                    '</div>' +
+                    '<div>' +
+                      '<label for="reg-password" style="display:block;font-size:12.5px;font-weight:700;margin-bottom:4px;">Heslo (min. 4 znaky)</label>' +
+                      '<input id="reg-password" type="password" name="password" required minlength="4" autocomplete="new-password" placeholder="Zvol si heslo" class="input-field" />' +
+                    '</div>' +
+                    '<label style="display:flex;align-items:center;gap:9px;font-size:13px;font-weight:600;cursor:pointer;padding:2px 0;">' +
+                      '<input type="checkbox" name="staySignedIn" ' + (state.staySignedIn ? 'checked' : '') + ' style="width:18px;height:18px;accent-color:var(--emerald);cursor:pointer;" />' +
+                      '<span>Zůstat přihlášen na tomto zařízení</span>' +
+                    '</label>' +
+                    '<button type="submit" ' + (state.authBusy ? 'disabled' : '') + ' class="btn btn-emerald w-full" style="min-height:46px;font-size:15px;">' +
+                      (state.authBusy ? 'Vytvářím účet...' : 'Vytvořit účet a vstoupit →') +
+                    '</button>' +
+                  '</form>') +
+
+              '<div style="margin-top:14px;padding-top:11px;border-top:1px solid var(--border-soft);font-size:11.5px;color:var(--text-muted);text-align:center;">' +
+                'Zařízení si zapamatuje přihlášení • Synchronizováno přes Supabase' +
+              '</div>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+
+      // =======================================================================
+      // 7. AKCE KOŠÍKU, FILTRŮ, ZPĚTNÉ VAZBY A ADMIN SPRÁVY CEN
+      // =======================================================================
+      var toastTimer = null;
+      function showToast(msg) {
+        var box = document.getElementById('toast-box');
+        if (!box) return;
+        box.innerHTML =
+          '<div style="background:#121926;color:#FFFFFF;border:1.5px solid #00B87C;border-radius:12px;padding:9px 15px;font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,0.32);max-width:92vw;text-align:center;">' +
+            esc(msg) +
+          '</div>';
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () { box.innerHTML = ''; }, 3000);
+      }
+
+      function copyTextSafe(text) {
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+        } catch (e) {}
+      }
+
+      function toggleCartProduct(productId, storeId) {
+        var idx = state.cart.findIndex(function (c) { return c.productId === productId; });
+        if (idx >= 0) {
+          state.cart.splice(idx, 1);
+          showToast('Odebráno z košíku');
+        } else {
+          state.cart.push({ productId: productId, storeId: storeId, qty: 1, checked: false });
+          showToast('Přidáno do košíku ✓');
+        }
+        persistAll(true);
+        render();
+      }
+
+      function changeCartQty(productId, delta) {
+        var item = state.cart.find(function (c) { return c.productId === productId; });
+        if (!item) return;
+        item.qty += delta;
+        if (item.qty <= 0) {
+          state.cart = state.cart.filter(function (c) { return c.productId !== productId; });
+        }
+        persistAll(true);
+        render();
+      }
+
+      function toggleCartChecked(productId) {
+        var item = state.cart.find(function (c) { return c.productId === productId; });
+        if (!item) return;
+        item.checked = !item.checked;
+        persistAll(true);
+        render();
+      }
+
+      function toggleStoreFilter(storeId) {
+        if (storeId === 'ALL') {
+          state.selectedStores = [];
+        } else {
+          var idx = state.selectedStores.indexOf(storeId);
+          if (idx >= 0) state.selectedStores.splice(idx, 1);
+          else state.selectedStores.push(storeId);
+        }
+        render();
+      }
+
+      function getFilteredProducts() {
+        var q = String(state.searchQuery || '').trim().toLowerCase();
+        var maxP = parseFloat(String(state.maxPrice || '').replace(',', '.'));
+        var list = state.products.filter(function (p) {
+          var st = getProductStats(p);
+          if (state.activeCategory !== 'all' && p.category !== state.activeCategory) return false;
+          if (state.selectedStores.length > 0) {
+            var hasStore = p.offers.some(function (o) { return state.selectedStores.indexOf(o.storeId) >= 0; });
+            if (!hasStore) return false;
+          }
+          if (state.onlyBestPrices && st.deltaPct > 0) return false;
+          if (state.onlyInCart && !state.cart.some(function (c) { return c.productId === p.id; })) return false;
+          if (!isNaN(maxP) && maxP > 0 && st.bestOffer.price > maxP) return false;
+          if (q) {
+            var storeNames = p.offers.map(function (o) { return getStore(o.storeId).name.toLowerCase(); }).join(' ');
+            var hay = (p.name + ' ' + p.packLabel + ' ' + storeNames).toLowerCase();
+            if (hay.indexOf(q) < 0) return false;
+          }
+          return true;
+        });
+
+        list.sort(function (a, b) {
+          var sa = getProductStats(a);
+          var sb = getProductStats(b);
+          if (state.sortBy === 'unit_asc') return sa.unitPrice - sb.unitPrice;
+          if (state.sortBy === 'price_asc') return sa.bestOffer.price - sb.bestOffer.price;
+          if (state.sortBy === 'savings_desc') return sb.savings - sa.savings;
+          if (sa.deltaPct !== sb.deltaPct) return sa.deltaPct - sb.deltaPct;
+          return sa.unitPrice - sb.unitPrice;
+        });
+        return list;
+      }
+
+      function submitFeedback(ev) {
+        ev.preventDefault();
+        var f = ev.target;
+        var msg = String(f.message.value || '').trim();
+        var sender = String(f.senderName.value || '').trim();
+        if (!msg) return;
+
+        var item = {
+          id: 'fb_' + Date.now() + '_' + Math.floor(Math.random() * 9999),
+          authorUsername: state.session ? state.session.username : 'tester',
+          authorName: sender || (state.session ? state.session.displayName : 'Tester'),
+          category: state.feedbackCategory,
+          message: msg,
+          viewport: window.innerWidth + '×' + window.innerHeight,
+          createdAt: new Date().toISOString(),
+          resolved: false
+        };
+
+        state.feedbackItems.unshift(item);
+        safeSetJSON(LS_FEEDBACK, state.feedbackItems);
+        f.message.value = '';
+        state.feedbackBusy = true;
+        render();
+
+        var p1 = sbFetch('regalio_rooms?room_code=eq.' + encodeURIComponent(ADMIN_INBOX_ROOM) + '&select=payload', { method: 'GET' })
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (rows) {
+            var existing = (Array.isArray(rows) && rows.length && rows[0].payload && Array.isArray(rows[0].payload.items)) ? rows[0].payload.items : [];
+            var merged = mergeFeedback([item], existing);
+            state.feedbackItems = mergeFeedback(state.feedbackItems, merged);
+            safeSetJSON(LS_FEEDBACK, state.feedbackItems);
+            return saveAdminInboxToSupabase(merged);
+          }).catch(function () { return saveAdminInboxToSupabase(state.feedbackItems); });
+
+        var p2 = sbFetch('regalio_feedback', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify([{
+            id: item.id,
+            room_code: state.roomCode || DEFAULT_ROOM,
+            username: item.authorUsername,
+            category: item.category,
+            message: item.message,
+            meta: { displayName: item.authorName, viewport: item.viewport, targetAdmin: ADMIN_USER, resolved: false },
+            created_at: item.createdAt
+          }])
+        }).catch(function () {});
+
+        Promise.all([p1, p2]).finally(function () {
+          state.feedbackBusy = false;
+          render();
+          showToast('Zpráva odeslána adminovi (Lukášovi) ✓');
+        });
+      }
+
+      function copyFeedbackSummary() {
+        if (!state.feedbackItems.length) {
+          showToast('Schránka je prázdná');
+          return;
+        }
+        var txt = state.feedbackItems.map(function (it, i) {
+          return (i + 1) + '. [' + (it.resolved ? 'VYŘÍZENO' : 'NOVÉ') + ' | ' + it.category + '] ' +
+            it.authorName + ' (@' + it.authorUsername + ', ' + new Date(it.createdAt).toLocaleString('cs-CZ') + ', ' + it.viewport + '):\n   ' + it.message;
+        }).join('\n\n');
+        copyTextSafe(txt);
+        showToast('Přehled feedbacku zkopírován do schránky');
+      }
+
+      function handleAddOfferSubmit(ev) {
+        ev.preventDefault();
+        var f = ev.target;
+        var prodId = f.productId.value;
+        var storeId = f.storeId.value;
+        var price = parseFloat(String(f.price.value || '').replace(',', '.'));
+        var validTo = String(f.validTo.value || '').trim() || '20. 12.';
+        if (!prodId || isNaN(price) || price <= 0) {
+          showToast('Zadej platnou cenu v Kč');
+          return;
+        }
+        var prod = state.products.find(function (p) { return p.id === prodId; });
+        if (!prod) return;
+        var existingOffer = prod.offers.find(function (o) { return o.storeId === storeId; });
+        if (existingOffer) {
+          existingOffer.price = price;
+          existingOffer.validTo = validTo;
+        } else {
+          prod.offers.push({ id: 'o_' + Date.now(), storeId: storeId, price: price, validTo: validTo });
+        }
+        var todayLabel = new Date().toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' }) + '.';
+        prod.history.push({ date: todayLabel, price: price });
+        persistAll(true);
+        f.price.value = '';
+        render();
+        showToast('Nová akční cena uložena do historie');
+      }
+
+      function handleNewProductSubmit(ev) {
+        ev.preventDefault();
+        var f = ev.target;
+        var name = String(f.name.value || '').trim();
+        var category = f.category.value;
+        var packLabel = String(f.packLabel.value || '').trim() || '1 ks';
+        var unitAmount = parseFloat(String(f.unitAmount.value || '1').replace(',', '.')) || 1;
+        var unitType = f.unitType.value || 'ks';
+        var storeId = f.storeId.value;
+        var price = parseFloat(String(f.price.value || '').replace(',', '.'));
+        var photoUrl = String(f.photoUrl.value || '').trim();
+        if (!name || isNaN(price) || price <= 0) {
+          showToast('Vyplň název zboží a platnou cenu');
+          return;
+        }
+        var todayLabel = new Date().toLocaleDateString('cs-CZ', { day: '2-digit', month: '2-digit' }) + '.';
+        state.products.unshift({
+          id: 'p_' + Date.now(),
+          name: name,
+          category: category,
+          packLabel: packLabel,
+          unitAmount: unitAmount,
+          unitType: unitType,
+          image: photoUrl,
+          offers: [{ id: 'o_' + Date.now(), storeId: storeId, price: price, validTo: '20. 12.' }],
+          history: [{ date: todayLabel, price: price }]
+        });
+        persistAll(true);
+        f.reset();
+        render();
+        showToast('Nové zboží přidáno do regálu');
+      }
+
+      // =======================================================================
+      // 8. VYKRESLENÍ HLAVIČKY S LOGEM REGALIO, FILTRŮ & VODOROVNÝCH REGÁLŮ
+      // =======================================================================
+      function renderHeader() {
+        var cartCount = state.cart.reduce(function (sum, c) { return sum + (c.qty || 1); }, 0);
+        var admin = isAdmin();
+        var unreadFb = admin ? state.feedbackItems.filter(function (x) { return !x.resolved; }).length : 0;
+        var userName = state.session ? state.session.displayName : '';
+        var isDark = state.theme === 'dark';
+
+        var moreDropdown = state.moreMenuOpen
+          ? '<div class="container" style="position:relative;">' +
+              '<div onclick="event.stopPropagation()" class="opaque-popover" style="position:absolute;right:14px;top:4px;width:300px;max-width:calc(100vw - 28px);padding:8px;display:flex;flex-direction:column;gap:4px;">' +
+                '<button type="button" data-action="nav-account" class="menu-row-btn" style="background:var(--bg-subtle);border-color:var(--border-soft);">' +
+                  '<span>👤 ' + esc(userName) + ' (@' + esc(state.session.username) + ')</span>' +
+                  (admin ? '<span class="admin-pill">ADMIN</span>' : '<span style="font-size:11px;color:var(--emerald);font-weight:800;">Účet</span>') +
+                '</button>' +
+                (admin
+                  ? '<button type="button" data-action="nav-admin" class="menu-row-btn">' +
+                      '<span>🛠️ Admin Kokpit &amp; Ceny</span>' +
+                      '<span class="admin-pill">ADMIN</span>' +
+                    '</button>'
+                  : '') +
+                '<button type="button" data-action="open-feedback" class="menu-row-btn">' +
+                  '<span>' + (admin ? '💬 Admin schránka feedbacku' : '💬 Zpětná vazba') + '</span>' +
+                  '<span class="badge-counter">' + (admin ? unreadFb : 'Lukáš') + '</span>' +
+                '</button>' +
+                '<button type="button" data-action="nav-family" class="menu-row-btn">' +
+                  '<span>👨‍👩‍👧 Rodinný seznam</span>' +
+                  '<span class="num" style="font-size:12px;opacity:0.75;">' + state.familyList.length + '</span>' +
+                '</button>' +
+                '<button type="button" data-action="nav-account" class="menu-row-btn">' +
+                  '<span>🔔 Hlídač cen</span>' +
+                  '<span class="num" style="font-size:12px;opacity:0.75;">' + state.priceWatches.length + '</span>' +
+                '</button>' +
+                '<button type="button" data-action="open-cloud" class="menu-row-btn">' +
+                  '<span>☁️ Cloud &amp; Sdílená místnost</span>' +
+                  '<span style="font-size:11px;color:var(--emerald);font-weight:800;">' + esc(state.roomCode) + '</span>' +
+                '</button>' +
+                '<button type="button" data-action="toggle-theme" class="menu-row-btn">' +
+                  '<span>' + (isDark ? '☀️ Světlý režim' : '🌙 Tmavý režim') + '</span>' +
+                '</button>' +
+                '<button type="button" data-action="start-tour" class="menu-row-btn">' +
+                  '<span>💡 Průvodce aplikací</span>' +
+                '</button>' +
+                '<div style="border-top:1px solid var(--border-soft);margin:4px 0;"></div>' +
+                '<button type="button" data-action="logout" class="menu-row-btn" style="color:var(--coral);">🚪 Odhlásit se (' + esc(userName) + ')</button>' +
+              '</div>' +
+            '</div>'
+          : '';
+
+        return (
+          '<header class="top-header">' +
+            '<div class="container header-inner">' +
+              '<div class="mobile-header-top flex items-center justify-between gap-2 shrink-0">' +
+                '<button type="button" data-action="nav-catalog" style="background:transparent;border:0;padding:0;display:flex;align-items:center;gap:9px;cursor:pointer;text-align:left;min-width:0;">' +
+                  '<span class="brand-header-badge">' + getRegalioLogoSVG(24) + '</span>' +
+                  '<span style="color:#FFFFFF;font-size:21px;font-weight:900;letter-spacing:-0.02em;line-height:1.05;">Regalio</span>' +
+                  (admin ? '<span class="admin-pill">ADMIN</span>' : '') +
+                '</button>' +
+
+                '<div class="mobile-only flex items-center gap-2 shrink-0">' +
+                  '<button type="button" data-tour="cart" data-action="open-cart" class="btn btn-white btn-sm btn-pill">🛒 <span class="num">' + cartCount + '</span></button>' +
+                  '<button type="button" data-action="toggle-more" class="btn btn-white btn-sm btn-pill">' +
+                    '<span>Více</span>' +
+                    (unreadFb > 0 ? '<span class="badge-counter">' + unreadFb + '</span>' : '') +
+                    '<span>▾</span>' +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
+
+              '<div class="flex items-center gap-2 flex-1 min-w-0">' +
+                '<div class="search-box">' +
+                  '<span aria-hidden="true">🔍</span>' +
+                  '<input id="search-input" type="search" value="' + esc(state.searchQuery) + '" placeholder="Hledat zboží, obchod, akční leták..." aria-label="Hledat zboží nebo obchod" />' +
+                  (state.searchQuery ? '<button type="button" data-action="clear-search" style="background:none;border:0;font-weight:800;cursor:pointer;color:var(--text-main);">✕</button>' : '') +
+                '</div>' +
+
+                '<div class="desktop-only flex items-center gap-2 shrink-0">' +
+                  '<button type="button" data-tour="cart" data-action="open-cart" class="btn btn-white btn-pill">🛒 Košík (<span class="num">' + cartCount + '</span>)</button>' +
+                  '<button type="button" data-action="nav-family" class="btn btn-pill ' + (state.activeView === 'family' ? 'btn-emerald' : 'btn-white') + '">Rodinný seznam</button>' +
+                  '<button type="button" data-action="nav-account" class="btn btn-white btn-pill">' +
+                    '<span>👤 ' + esc(userName) + '</span>' +
+                    (admin ? '<span class="admin-pill">ADMIN</span>' : '') +
+                  '</button>' +
+                  '<button type="button" data-action="toggle-more" class="btn btn-white btn-pill">' +
+                    '<span>Více</span>' +
+                    (unreadFb > 0 ? '<span class="badge-counter">' + unreadFb + '</span>' : '') +
+                    '<span>▾</span>' +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            moreDropdown +
+          '</header>'
+        );
+      }
+
+      function renderFilterBar() {
+        if (state.activeView !== 'catalog') return '';
+        var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
+        var activeFiltersCount = state.selectedStores.length + (state.activeCategory !== 'all' ? 1 : 0) + (state.onlyBestPrices ? 1 : 0) + (state.onlyInCart ? 1 : 0) + (state.maxPrice ? 1 : 0);
+
+        var storePills = STORES.map(function (st) {
+          var active = state.selectedStores.indexOf(st.id) >= 0;
+          return (
+            '<button type="button" data-store="' + st.id + '" class="store-chip ' + (active ? 'is-active' : '') + '">' +
+              '<span class="store-dot" style="background:' + st.color + ';">' + st.short + '</span>' +
+              '<span>' + esc(st.name) + '</span>' +
+            '</button>'
+          );
+        }).join('');
+
+        var sortPopover = state.sortMenuOpen
+          ? '<div onclick="event.stopPropagation()" class="opaque-popover" style="position:absolute;right:0;top:42px;width:296px;max-width:calc(100vw - 28px);padding:6px;display:flex;flex-direction:column;gap:3px;">' +
+              SORT_OPTIONS.map(function (opt) {
+                var sel = opt.id === state.sortBy;
+                return (
+                  '<button type="button" data-sort="' + opt.id + '" class="menu-row-btn ' + (sel ? 'is-active' : '') + '">' +
+                    '<div><div style="font-size:13px;font-weight:700;">' + esc(opt.label) + '</div><div style="font-size:11px;color:var(--text-muted);">' + esc(opt.hint) + '</div></div>' +
+                    (sel ? '<span style="color:var(--emerald);font-weight:900;">✓</span>' : '') +
+                  '</button>'
+                );
+              }).join('') +
+            '</div>'
+          : '';
+
+        var multiStoreModal = state.filtersOpen
+          ? '<div class="backdrop" data-close-filters="1">' +
+              '<div class="center-modal" style="max-width:500px;" role="dialog" aria-modal="true">' +
+                '<div class="modal-head">' +
+                  '<div>' +
+                    '<div style="font-size:16px;font-weight:800;">≡ Filtry obchodů a kategorií</div>' +
+                    '<div style="font-size:11.5px;color:var(--text-muted);">' + (state.selectedStores.length ? 'Vybráno obchodů: ' + state.selectedStores.length : 'Zobrazeny všechny obchody') + '</div>' +
+                  '</div>' +
+                  '<button type="button" data-action="close-filters" class="btn btn-ghost btn-icon">✕</button>' +
+                '</div>' +
+                '<div class="modal-body">' +
+                  '<div>' +
+                    '<div class="flex items-center justify-between mb-2">' +
+                      '<span style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text-sec);">Obchody (vícenásobný výběr)</span>' +
+                      '<button type="button" data-store="ALL" class="btn btn-white btn-sm">Všechny</button>' +
+                    '</div>' +
+                    '<div class="flex flex-wrap gap-1-5">' +
+                      STORES.map(function (st) {
+                        var checked = state.selectedStores.indexOf(st.id) >= 0;
+                        return (
+                          '<button type="button" data-store="' + st.id + '" class="filter-check-pill ' + (checked ? 'is-checked' : '') + '">' +
+                            '<span style="font-weight:900;color:' + (checked ? 'var(--emerald)' : 'var(--text-muted)') + ';">' + (checked ? '☑' : '☐') + '</span>' +
+                            '<span class="store-dot" style="background:' + st.color + ';width:18px;height:18px;font-size:9.5px;">' + st.short + '</span>' +
+                            '<span>' + esc(st.name) + '</span>' +
+                          '</button>'
+                        );
+                      }).join('') +
+                    '</div>' +
+                  '</div>' +
+
+                  '<div>' +
+                    '<div style="font-size:12px;font-weight:800;text-transform:uppercase;color:var(--text-sec);margin-bottom:6px;">Kategorie sortimentu</div>' +
+                    '<div class="flex flex-wrap gap-1-5">' +
+                      CATEGORIES.map(function (c) {
+                        var active = state.activeCategory === c.id;
+                        return '<button type="button" data-cat="' + c.id + '" class="btn btn-sm ' + (active ? 'btn-emerald' : 'btn-white') + '">' + esc(c.name) + '</button>';
+                      }).join('') +
+                    '</div>' +
+                  '</div>' +
+
+                  '<div class="flex flex-wrap items-center gap-2">' +
+                    '<button type="button" data-action="toggle-best" class="btn btn-sm ' + (state.onlyBestPrices ? 'btn-emerald' : 'btn-white') + '">Jen 0 % minimum</button>' +
+                    '<button type="button" data-action="toggle-incart" class="btn btn-sm ' + (state.onlyInCart ? 'btn-emerald' : 'btn-white') + '">Jen v košíku</button>' +
+                    '<div style="width:130px;">' +
+                      '<input id="max-price-input" type="number" step="1" min="0" value="' + esc(state.maxPrice) + '" placeholder="Max. Kč" class="input-field" style="min-height:36px;font-size:13px;" />' +
+                    '</div>' +
+                  '</div>' +
+
+                  '<div class="flex gap-2 mt-1">' +
+                    '<button type="button" data-action="reset-filters" class="btn btn-white flex-1">Vymazat filtry</button>' +
+                    '<button type="button" data-action="close-filters" class="btn btn-emerald flex-1">Zobrazit nabídky</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>'
+          : '';
+
+        return (
+          '<section class="store-bar">' +
+            '<div class="container store-bar-inner">' +
+              '<div class="store-scroll-row no-scrollbar">' +
+                '<button type="button" data-store="ALL" class="store-chip ' + (state.selectedStores.length === 0 ? 'is-active' : '') + '">VŠECHNY</button>' +
+                storePills +
+              '</div>' +
+
+              '<div class="store-controls-row">' +
+                '<button type="button" data-action="toggle-filters" class="btn btn-sm ' + (activeFiltersCount > 0 ? 'btn-emerald' : 'btn-white') + '">' +
+                  '<span>≡ Filtry</span>' +
+                  (activeFiltersCount > 0 ? '<span class="badge-counter" style="background:#121926;">' + activeFiltersCount + '</span>' : '') +
+                '</button>' +
+                '<button type="button" data-action="toggle-sort" class="btn btn-white btn-sm sort-trigger-btn">' +
+                  '<span class="truncate">' + esc(currentSort.label) + '</span>' +
+                  '<span>▾</span>' +
+                '</button>' +
+                sortPopover +
+              '</div>' +
+            '</div>' +
+            multiStoreModal +
+          '</section>'
+        );
+      }
+
+      function renderProductCard(product, isFirstCard) {
+        var stats = getProductStats(product);
+        var best = stats.bestOffer;
+        var store = getStore(best.storeId);
+        var catMeta = getCategoryMeta(product.category);
+        var inCart = state.cart.some(function (c) { return c.productId === product.id; });
+        var badgeText = stats.deltaPct === 0 ? '0 %' : ('+' + stats.deltaPct + ' %');
+
+        var mediaHtml = product.image
+          ? '<img src="' + esc(product.image) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="lazy" />' +
+            '<div class="card-media-fallback" style="display:none;"><span style="font-size:26px;">' + catMeta.icon + '</span><span>' + esc(catMeta.name) + '</span></div>'
+          : '<div class="card-media-fallback"><span style="font-size:26px;">' + catMeta.icon + '</span><span>' + esc(catMeta.name) + '</span></div>';
+
+        return (
+          '<article class="product-card ' + (stats.deltaPct === 0 ? 'is-best' : '') + '">' +
+            '<div class="flex items-center justify-between gap-1-5">' +
+              '<div class="flex items-center gap-1-5 min-w-0">' +
+                '<span class="store-dot" style="background:' + store.color + ';width:20px;height:20px;font-size:10px;">' + store.short + '</span>' +
+                '<span class="truncate" style="font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.02em;">' + esc(store.name) + '</span>' +
+              '</div>' +
+              '<span ' + (isFirstCard ? 'data-tour="badge"' : '') + ' class="delta-badge num ' + (stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + badgeText + '</span>' +
+            '</div>' +
+
+            '<div class="card-media" data-compare="' + product.id + '">' + mediaHtml + '</div>' +
+
+            '<h3 class="card-title" data-compare="' + product.id + '">' +
+              esc(product.name) + ' <span style="color:var(--text-muted);font-weight:500;">(' + esc(product.packLabel) + ')</span>' +
+            '</h3>' +
+
+            '<div ' + (isFirstCard ? 'data-tour="unit"' : '') + '>' +
+              '<div class="card-price-main num">' + fmtPrice(best.price) + '</div>' +
+              '<div class="num" style="font-size:12px;font-weight:600;color:var(--text-muted);">' + fmtPrice(stats.unitPrice) + '/' + esc(product.unitType) + '</div>' +
+            '</div>' +
+
+            '<div class="flex flex-col gap-1-5" style="margin-top:auto;">' +
+              '<div class="flex items-center gap-1-5">' +
+                '<button type="button" data-cart-toggle="' + product.id + '" data-store-id="' + best.storeId + '" class="btn btn-sm flex-1 ' + (inCart ? 'btn-added' : 'btn-coral') + '">' +
+                  (inCart ? '✓ V košíku' : '🛒 Do košíku') +
+                '</button>' +
+                '<button type="button" data-quick-family="' + product.id + '" aria-label="Uložit do rodinného seznamu" title="Přidat do Rodinného seznamu" class="btn btn-white btn-sm btn-icon" style="width:36px;min-width:36px;">📥</button>' +
+              '</div>' +
+              '<button type="button" ' + (isFirstCard ? 'data-tour="compare"' : '') + ' data-compare="' + product.id + '" class="btn btn-white btn-sm w-full">' +
+                '<span>Porovnat (' + stats.offers.length + ' ' + (stats.offers.length === 1 ? 'cena' : 'ceny') + ')</span>' +
+                '<span>▾</span>' +
+              '</button>' +
+            '</div>' +
+          '</article>'
+        );
+      }
+
+      function renderShelfSection(title, subtitle, accentColor, list, markFirst) {
+        if (!list.length) return '';
+        return (
+          '<section style="margin-bottom:22px;">' +
+            '<div class="flex items-center justify-between gap-2 mb-2">' +
+              '<div style="display:flex;align-items:center;gap:9px;">' +
+                '<span style="width:4px;height:24px;border-radius:99px;background:' + accentColor + ';"></span>' +
+                '<div>' +
+                  '<h2 style="margin:0;font-size:16.5px;font-weight:800;">' + esc(title) + '</h2>' +
+                  '<p style="margin:1px 0 0;font-size:12px;color:var(--text-muted);">' + esc(subtitle) + '</p>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="shelf-track no-scrollbar">' +
+              list.map(function (p, idx) { return renderProductCard(p, markFirst && idx === 0); }).join('') +
+            '</div>' +
+          '</section>'
+        );
+      }
+
+      function renderCatalog() {
+        var items = getFilteredProducts();
+        if (!items.length) {
+          return (
+            '<main class="container" style="padding-top:20px;padding-bottom:36px;">' +
+              '<div class="surface-card" style="padding:24px;text-align:center;">' +
+                '<div style="font-size:28px;">🔍</div>' +
+                '<h2 style="margin:6px 0 4px;font-size:16px;font-weight:800;">Žádná nabídka neodpovídá filtrům</h2>' +
+                '<p style="margin:0 0 12px;font-size:13px;color:var(--text-sec);">Zkus zrušit vybrané obchody nebo upravit hledaný výraz.</p>' +
+                '<button type="button" data-action="reset-filters" class="btn btn-emerald btn-sm">Zobrazit všechny akční ceny</button>' +
+              '</div>' +
+            '</main>'
+          );
+        }
+
+        var bestItems = items.filter(function (p) { return getProductStats(p).deltaPct === 0; });
+        var dairyItems = items.filter(function (p) { return p.category === 'dairy'; });
+        var meatItems = items.filter(function (p) { return p.category === 'meat'; });
+        var freshBakeryItems = items.filter(function (p) {
+          return p.category === 'bakery' || p.category === 'produce';
+        });
+        var pantryItems = items.filter(function (p) {
+          return p.category === 'pantry' || p.category === 'drugstore';
+        });
+
+        return (
+          '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
+            renderShelfSection(
+              'Nejlepší ceny (Historické minimum)',
+              'Položky na nejnižší známé ceně (' + bestItems.length + ' položek)',
+              'var(--emerald)',
+              bestItems,
+              true
+            ) +
+            renderShelfSection(
+              'Všechny akční regály & srovnání',
+              'Kompletní přehled sledovaných potravin a drogerie',
+              'var(--coral)',
+              items,
+              bestItems.length === 0
+            ) +
+            (state.activeCategory === 'all'
+              ? renderShelfSection(
+                  'Mléčné výrobky & vejce',
+                  'Porovnání cen za kilogram, litr a kus',
+                  'var(--emerald)',
+                  dairyItems,
+                  false
+                ) +
+                renderShelfSection(
+                  'Maso, uzeniny & ryby',
+                  'Čerstvé maso a ryby z aktuálních akcí',
+                  'var(--coral)',
+                  meatItems,
+                  false
+                ) +
+                renderShelfSection(
+                  'Ovoce, zelenina & pečivo',
+                  'Každodenní čerstvý nákup',
+                  'var(--amber)',
+                  freshBakeryItems,
+                  false
+                ) +
+                renderShelfSection(
+                  'Trvanlivé potraviny & nápoje',
+                  'Zásoby do spíže a výběrová káva',
+                  'var(--emerald)',
+                  pantryItems,
+                  false
+                )
+              : '') +
+          '</main>'
+        );
+      }
+
+      function renderFamilyView() {
+        var rows = state.familyList.map(function (it) {
+          return (
+            '<div class="subtle-card" style="padding:11px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+              '<button type="button" data-family-toggle="' + it.id + '" style="background:none;border:0;padding:0;display:flex;align-items:center;gap:10px;text-align:left;cursor:pointer;color:var(--text-main);flex:1;">' +
+                '<span style="font-size:18px;font-weight:800;color:' + (it.done ? 'var(--emerald)' : 'var(--text-muted)') + ';">' + (it.done ? '☑' : '☐') + '</span>' +
+                '<div>' +
+                  '<div style="font-size:14px;font-weight:700;' + (it.done ? 'text-decoration:line-through;opacity:0.6;' : '') + '">' + esc(it.text) + '</div>' +
+                  '<div style="font-size:11.5px;color:var(--text-muted);">Přidal/a: ' + esc(it.author || 'Člen domácnosti') + '</div>' +
+                '</div>' +
+              '</button>' +
+              '<button type="button" data-family-del="' + it.id + '" class="btn btn-ghost btn-sm">✕</button>' +
+            '</div>'
+          );
+        }).join('');
+
+        return (
+          '<main class="container" style="padding-top:16px;padding-bottom:36px;max-width:760px;">' +
+            '<div class="surface-card" style="padding:16px;">' +
+              '<div class="flex items-center justify-between flex-wrap gap-2 mb-3">' +
+                '<div>' +
+                  '<h2 style="margin:0;font-size:17px;font-weight:800;">👨‍👩‍👧 Sdílený rodinný seznam</h2>' +
+                  '<p style="margin:2px 0 0;font-size:12px;color:var(--text-muted);">Místnost: <strong>' + esc(state.roomCode) + '</strong></p>' +
+                '</div>' +
+                '<div class="flex gap-1-5">' +
+                  '<button type="button" data-action="open-share-list" class="btn btn-white btn-sm">📤 Sdílet seznam</button>' +
+                  '<button type="button" data-action="nav-catalog" class="btn btn-emerald btn-sm">← Regály</button>' +
+                '</div>' +
+              '</div>' +
+
+              '<form id="family-add-form" class="flex gap-2 mb-3">' +
+                '<input type="text" name="text" required placeholder="Co přikoupit? (např. Máslo, Rajčata...)" class="input-field" />' +
+                '<button type="submit" class="btn btn-emerald">Přidat</button>' +
+              '</form>' +
+
+              '<div class="flex flex-col gap-2">' + (rows || '<div class="subtle-card" style="padding:14px;text-align:center;font-size:13px;">Seznam je zatím prázdný.</div>') + '</div>' +
+            '</div>' +
+          '</main>'
+        );
+      }
+
+      function renderAccountView() {
+        var admin = isAdmin();
+        var unreadFb = admin ? state.feedbackItems.filter(function (x) { return !x.resolved; }).length : 0;
+
+        var watchesHtml = state.priceWatches.map(function (w) {
+          var p = state.products.find(function (x) { return x.id === w.productId; });
+          if (!p) return '';
+          var st = getProductStats(p);
+          var hit = st.bestOffer.price <= w.targetPrice || (w.watchMin && st.deltaPct === 0);
+          return (
+            '<div class="subtle-card" style="padding:11px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">' +
+              '<div>' +
+                '<div style="font-size:13.5px;font-weight:700;">' + esc(p.name) + '</div>' +
+                '<div style="font-size:12px;color:var(--text-sec);">Nyní: <strong class="num">' + fmtPrice(st.bestOffer.price) + '</strong> (' + esc(getStore(st.bestOffer.storeId).name) + ') • Limit: <strong class="num">' + fmtPrice(w.targetPrice) + '</strong></div>' +
+              '</div>' +
+              '<div class="flex items-center gap-2">' +
+                '<span class="delta-badge ' + (hit ? 'delta-best' : 'delta-above') + '">' + (hit ? 'SPLNĚNO' : 'ČEKÁ') + '</span>' +
+                '<button type="button" data-cart-toggle="' + p.id + '" data-store-id="' + st.bestOffer.storeId + '" class="btn btn-coral btn-sm">Do košíku</button>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join('');
+
+        return (
+          '<main class="container" style="padding-top:16px;padding-bottom:36px;max-width:780px;display:flex;flex-direction:column;gap:14px;">' +
+            '<div class="surface-card" style="padding:16px;">' +
+              '<div class="flex items-center justify-between flex-wrap gap-3">' +
+                '<div>' +
+                  '<div style="font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;">' +
+                    '<span>👤 ' + esc(state.session.displayName) + '</span>' +
+                    (admin ? '<span class="admin-pill">ADMIN</span>' : '') +
+                  '</div>' +
+                  '<div style="font-size:12px;color:var(--text-muted);margin-top:3px;">Účet: <strong>@' + esc(state.session.username) + '</strong> • ' + esc(state.cloudLastText) + '</div>' +
+                '</div>' +
+                '<div class="flex flex-wrap gap-2">' +
+                  '<button type="button" data-action="open-feedback" class="btn btn-white btn-sm">' +
+                    (admin ? '💬 Admin schránka (' + unreadFb + ')' : '💬 Zpětná vazba') +
+                  '</button>' +
+                  '<button type="button" data-action="open-cloud" class="btn btn-white btn-sm">☁️ Cloud</button>' +
+                  '<button type="button" data-action="logout" class="btn btn-coral btn-sm">🚪 Odhlásit se</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+
+            '<div class="surface-card" style="padding:16px;">' +
+              '<div class="flex items-center justify-between gap-2 mb-2">' +
+                '<h3 style="margin:0;font-size:15.5px;font-weight:800;">🔔 Aktivní hlídač cen</h3>' +
+                '<button type="button" data-action="nav-catalog" class="btn btn-white btn-sm">← Regály</button>' +
+              '</div>' +
+              '<div class="flex flex-col gap-2">' + (watchesHtml || '<div style="font-size:13px;color:var(--text-muted);">Limit nastavíš v detailu „Porovnat“ u libovolné položky.</div>') + '</div>' +
+            '</div>' +
+          '</main>'
+        );
+      }
+
+      function renderAdminView() {
+        if (!isAdmin()) return renderCatalog();
+        var prodOptions = state.products.map(function (p) {
+          return '<option value="' + p.id + '">' + esc(p.name) + ' (' + esc(p.packLabel) + ')</option>';
+        }).join('');
+        var storeOptions = STORES.map(function (s) {
+          return '<option value="' + s.id + '">' + esc(s.name) + '</option>';
+        }).join('');
+        var catOptions = CATEGORIES.filter(function (c) { return c.id !== 'all'; }).map(function (c) {
+          return '<option value="' + c.id + '">' + esc(c.name) + '</option>';
+        }).join('');
+
+        return (
+          '<main class="container" style="padding-top:16px;padding-bottom:36px;max-width:820px;display:flex;flex-direction:column;gap:14px;">' +
+            '<div class="surface-card" style="padding:16px;">' +
+              '<div class="flex items-center justify-between gap-2 mb-3">' +
+                '<div>' +
+                  '<h2 style="margin:0;font-size:17px;font-weight:800;">🛠️ Admin Kokpit &amp; Zápis cen z letáků</h2>' +
+                  '<p style="margin:2px 0 0;font-size:12px;color:var(--text-muted);">Přihlášen jako <strong>lukas</strong> • Změny se ukládají do Supabase</p>' +
+                '</div>' +
+                '<button type="button" data-action="nav-catalog" class="btn btn-white btn-sm">← Zpět</button>' +
+              '</div>' +
+
+              '<form id="admin-add-offer-form" class="subtle-card" style="padding:12px;display:flex;flex-direction:column;gap:9px;">' +
+                '<div style="font-size:13px;font-weight:800;">1. Zapsat novou akční cenu ke stávajícímu zboží</div>' +
+                '<select name="productId" class="input-field">' + prodOptions + '</select>' +
+                '<div class="flex flex-wrap gap-2">' +
+                  '<select name="storeId" class="input-field" style="flex:1;min-width:130px;">' + storeOptions + '</select>' +
+                  '<input type="number" step="0.01" min="0.1" name="price" required placeholder="Cena (Kč)" class="input-field" style="flex:1;min-width:110px;" />' +
+                  '<input type="text" name="validTo" placeholder="Platnost do (20. 12.)" class="input-field" style="flex:1;min-width:130px;" />' +
+                '</div>' +
+                '<button type="submit" class="btn btn-emerald">Uložit cenu do historie</button>' +
+              '</form>' +
+
+              '<form id="admin-new-product-form" class="subtle-card mt-3" style="padding:12px;display:flex;flex-direction:column;gap:9px;">' +
+                '<div style="font-size:13px;font-weight:800;">2. Přidat nové zboží do katalogu</div>' +
+                '<input type="text" name="name" required placeholder="Název zboží (např. Eidam 30 % plátky)" class="input-field" />' +
+                '<div class="flex flex-wrap gap-2">' +
+                  '<select name="category" class="input-field" style="flex:1;min-width:140px;">' + catOptions + '</select>' +
+                  '<input type="text" name="packLabel" placeholder="Balení (např. 100 g)" class="input-field" style="flex:1;min-width:110px;" />' +
+                '</div>' +
+                '<div class="flex flex-wrap gap-2">' +
+                  '<input type="number" step="0.001" min="0.001" name="unitAmount" value="0.1" placeholder="Přepočet (0.1)" class="input-field" style="flex:1;min-width:100px;" />' +
+                  '<select name="unitType" class="input-field" style="flex:1;min-width:95px;"><option value="kg">Kč/kg</option><option value="l">Kč/l</option><option value="ks">Kč/ks</option></select>' +
+                  '<select name="storeId" class="input-field" style="flex:1;min-width:120px;">' + storeOptions + '</select>' +
+                  '<input type="number" step="0.01" min="0.1" name="price" required placeholder="Cena (Kč)" class="input-field" style="flex:1;min-width:100px;" />' +
+                '</div>' +
+                '<input type="url" name="photoUrl" placeholder="URL fotografie zboží (volitelné)" class="input-field" />' +
+                '<button type="submit" class="btn btn-coral">Vytvořit produkt v Regaliu</button>' +
+              '</form>' +
+            '</div>' +
+          '</main>'
+        );
+      }
+
+      // =======================================================================
+      // 9. MODÁLNÍ OKNA: ADMIN FEEDBACK, POROVNÁNÍ & GRAF, SDÍLENÍ, KOŠÍK
+      // =======================================================================
+      function renderModals() {
+        var html = '';
+
+        if (state.feedbackModalOpen) {
+          var admin = isAdmin();
+          var curUser = state.session ? state.session.username : 'tester';
+          var cats = ['Chyba', 'Mobil & UI', 'Nápad', 'Pochvala'];
+          var list = admin
+            ? state.feedbackItems.filter(function (it) {
+                if (state.feedbackFilter === 'new') return !it.resolved;
+                if (state.feedbackFilter === 'done') return it.resolved;
+                return true;
+              })
+            : state.feedbackItems.filter(function (it) { return it.authorUsername === curUser; });
+
+          var listHtml = list.length
+            ? list.map(function (it) {
+                var dt = new Date(it.createdAt).toLocaleString('cs-CZ', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                return (
+                  '<div class="subtle-card" style="padding:11px;' + (it.resolved ? 'opacity:0.72;' : '') + '">' +
+                    '<div class="flex items-center justify-between flex-wrap gap-1 mb-1">' +
+                      '<div class="flex items-center gap-1-5 flex-wrap">' +
+                        '<span style="padding:2px 7px;border-radius:999px;font-size:10.5px;font-weight:800;background:' + (it.resolved ? 'var(--emerald-soft)' : '#FFF1EE') + ';color:' + (it.resolved ? 'var(--emerald)' : 'var(--coral)') + ';border:1px solid currentColor;">' + (it.resolved ? '✓ Vyřízeno' : 'Nové') + '</span>' +
+                        '<span style="padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:700;background:var(--bg-surface);border:1px solid var(--border-soft);">' + esc(it.category) + '</span>' +
+                        '<strong style="font-size:12.5px;">' + esc(it.authorName) + ' (@' + esc(it.authorUsername) + ')</strong>' +
+                      '</div>' +
+                      '<span class="num" style="font-size:10.5px;color:var(--text-muted);">' + esc(dt) + ' • ' + esc(it.viewport || '') + '</span>' +
+                    '</div>' +
+                    '<div style="font-size:13px;white-space:pre-line;">' + esc(it.message) + '</div>' +
+                    (admin
+                      ? '<div class="flex gap-2 mt-2">' +
+                          '<button type="button" data-fb-resolve="' + it.id + '" class="btn btn-white btn-sm">' + (it.resolved ? 'Vrátit do nových' : '✓ Vyřízeno') + '</button>' +
+                          '<button type="button" data-fb-del="' + it.id + '" class="btn btn-ghost btn-sm" style="color:var(--coral);">Smazat</button>' +
+                        '</div>'
+                      : '') +
+                  '</div>'
+                );
+              }).join('')
+            : '<div class="subtle-card" style="padding:14px;text-align:center;font-size:13px;color:var(--text-muted);">' +
+                (admin ? 'Zatím nepřišly žádné zprávy od testerů.' : 'Zatím jsi adminovi (Lukášovi) neposlal žádnou zprávu.') +
+              '</div>';
+
+          html +=
+            '<div class="backdrop" data-close-feedback="1">' +
+              '<div class="center-modal" role="dialog" aria-modal="true">' +
+                '<div class="modal-head">' +
+                  '<div>' +
+                    '<div style="font-size:16px;font-weight:800;">' + (admin ? '💬 Admin schránka feedbacku (Lukáš)' : '💬 Zpětná vazba pro admina (Lukáše)') + '</div>' +
+                    '<div style="font-size:11.5px;color:var(--text-muted);">' + (admin ? 'Zprávy doručené na účet lukas (' + state.feedbackItems.length + ')' : 'Zpráva odejde přímo do schránky admina Lukáše') + '</div>' +
+                  '</div>' +
+                  '<button type="button" data-action="close-feedback" class="btn btn-ghost btn-icon">✕</button>' +
+                '</div>' +
+                '<div class="modal-body">' +
+                  (!admin
+                    ? '<form id="feedback-form" class="flex flex-col gap-2">' +
+                        '<div class="flex flex-wrap gap-1-5">' +
+                          cats.map(function (c) {
+                            return '<button type="button" data-fb-cat="' + c + '" class="btn btn-sm ' + (state.feedbackCategory === c ? 'btn-emerald' : 'btn-white') + '">' + esc(c) + '</button>';
+                          }).join('') +
+                        '</div>' +
+                        '<input type="text" name="senderName" value="' + esc(state.session ? state.session.displayName : '') + '" placeholder="Tvé jméno / kontakt (volitelné)" class="input-field" />' +
+                        '<textarea name="message" rows="3" required placeholder="Napiš postřeh, chybu nebo nápad pro Lukáše..." class="input-field" style="resize:vertical;"></textarea>' +
+                        '<button type="submit" ' + (state.feedbackBusy ? 'disabled' : '') + ' class="btn btn-emerald w-full">' + (state.feedbackBusy ? 'Odesílám Lukášovi...' : 'Odeslat zprávu adminovi (Lukášovi) →') + '</button>' +
+                      '</form>'
+                    : '<div class="flex items-center justify-between flex-wrap gap-2">' +
+                        '<div class="flex gap-1-5">' +
+                          '<button type="button" data-fb-filter="all" class="btn btn-sm ' + (state.feedbackFilter === 'all' ? 'btn-emerald' : 'btn-white') + '">Vše (' + state.feedbackItems.length + ')</button>' +
+                          '<button type="button" data-fb-filter="new" class="btn btn-sm ' + (state.feedbackFilter === 'new' ? 'btn-emerald' : 'btn-white') + '">Nové</button>' +
+                          '<button type="button" data-fb-filter="done" class="btn btn-sm ' + (state.feedbackFilter === 'done' ? 'btn-emerald' : 'btn-white') + '">Vyřízeno</button>' +
+                        '</div>' +
+                        '<div class="flex gap-1-5">' +
+                          '<button type="button" data-action="refresh-feedback" class="btn btn-white btn-sm">↻ Obnovit</button>' +
+                          '<button type="button" data-action="copy-feedback" class="btn btn-emerald btn-sm">📋 Kopírovat</button>' +
+                        '</div>' +
+                      '</div>') +
+                  '<div class="flex flex-col gap-2">' + listHtml + '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+
+        if (state.compareProductId) {
+          var prod = state.products.find(function (p) { return p.id === state.compareProductId; });
+          if (prod) {
+            var st = getProductStats(prod);
+            var admin = isAdmin();
+            var existingWatch = state.priceWatches.find(function (w) { return w.productId === prod.id; });
+            var pts = prod.history || [];
+            var svgChart = '';
+            if (pts.length >= 2) {
+              var prices = pts.map(function (x) { return x.price; });
+              var minP = Math.min.apply(null, prices);
+              var maxP = Math.max.apply(null, prices);
+              var span = Math.max(1, maxP - minP);
+              var coords = pts.map(function (pt, i) {
+                var x = 44 + (i * (290 / (pts.length - 1)));
+                var y = 84 - (((pt.price - minP) / span) * 58);
+                return { x: x, y: y, price: pt.price, date: pt.date };
+              });
+              var poly = coords.map(function (c) { return c.x.toFixed(1) + ',' + c.y.toFixed(1); }).join(' ');
+              svgChart =
+                '<svg viewBox="0 0 360 116" style="width:100%;height:116px;display:block;">' +
+                  '<line x1="36" y1="22" x2="36" y2="90" stroke="#9CA3AF" stroke-width="1" />' +
+                  '<line x1="36" y1="90" x2="346" y2="90" stroke="#9CA3AF" stroke-width="1" />' +
+                  '<text x="32" y="28" font-size="9" fill="#6B7280" text-anchor="end">' + maxP.toFixed(0) + '</text>' +
+                  '<text x="32" y="88" font-size="9" fill="#6B7280" text-anchor="end">' + minP.toFixed(0) + '</text>' +
+                  '<polyline fill="none" stroke="#00B87C" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" points="' + poly + '"/>' +
+                  coords.map(function (c) {
+                    return '<circle cx="' + c.x.toFixed(1) + '" cy="' + c.y.toFixed(1) + '" r="4.5" fill="#00B87C" stroke="#121926" stroke-width="1.5"/>' +
+                      '<text x="' + c.x.toFixed(1) + '" y="' + (c.y - 8).toFixed(1) + '" font-size="10" font-weight="800" fill="currentColor" text-anchor="middle">' + c.price.toFixed(0) + ' Kč</text>' +
+                      '<text x="' + c.x.toFixed(1) + '" y="106" font-size="9.5" fill="#6B7280" text-anchor="middle">' + esc(c.date) + '</text>';
+                  }).join('') +
+                '</svg>';
+            }
+
+            html +=
+              '<div class="backdrop" data-close-compare="1">' +
+                '<div class="center-modal" role="dialog" aria-modal="true">' +
+                  '<div class="modal-head">' +
+                    '<div>' +
+                      '<div style="font-size:16px;font-weight:800;">' + esc(prod.name) + ' (' + esc(prod.packLabel) + ')</div>' +
+                      '<div style="font-size:11.5px;color:var(--text-muted);">Historické minimum: <strong class="num">' + fmtPrice(st.minPrice) + '</strong></div>' +
+                    '</div>' +
+                    '<div class="flex items-center gap-1-5">' +
+                      '<button type="button" data-share-prod="' + prod.id + '" class="btn btn-white btn-sm">📤 Sdílet</button>' +
+                      '<button type="button" data-action="close-compare" class="btn btn-ghost btn-icon">✕</button>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="modal-body">' +
+                    '<div class="subtle-card" style="padding:11px;">' +
+                      '<div style="font-size:11px;font-weight:800;text-transform:uppercase;color:var(--text-sec);margin-bottom:4px;">4týdenní vývoj ceny (Kč)</div>' +
+                      svgChart +
+                    '</div>' +
+                    '<div class="flex flex-col gap-2">' +
+                      st.offers.map(function (of, idx) {
+                        var store = getStore(of.storeId);
+                        var uPrice = prod.unitAmount > 0 ? (of.price / prod.unitAmount) : of.price;
+                        return (
+                          '<div class="subtle-card" style="padding:10px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                            '<div class="flex items-center gap-2">' +
+                              '<span class="store-dot" style="background:' + store.color + ';">' + store.short + '</span>' +
+                              '<div>' +
+                                '<div style="font-size:13px;font-weight:800;">' + esc(store.name) + (idx === 0 ? ' • Nejlepší' : '') + '</div>' +
+                                '<div class="num" style="font-size:11.5px;color:var(--text-muted);">' + fmtPrice(uPrice) + '/' + esc(prod.unitType) + ' • Do ' + esc(of.validTo || '17. 12.') + '</div>' +
+                              '</div>' +
+                            '</div>' +
+                            '<div class="flex items-center gap-1-5">' +
+                              '<strong class="num" style="font-size:15px;">' + fmtPrice(of.price) + '</strong>' +
+                              '<button type="button" data-cart-toggle="' + prod.id + '" data-store-id="' + of.storeId + '" class="btn btn-coral btn-sm">+ Košík</button>' +
+                              (admin && st.offers.length > 1
+                                ? '<button type="button" data-del-offer="' + prod.id + '" data-offer-id="' + of.id + '" title="Smazat nabídku" class="btn btn-ghost btn-sm" style="color:var(--coral);padding:0 8px;">🗑</button>'
+                                : '') +
+                            '</div>' +
+                          '</div>'
+                        );
+                      }).join('') +
+                    '</div>' +
+
+                    '<form id="watch-price-form" class="subtle-card" style="padding:11px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+                      '<input type="hidden" name="productId" value="' + prod.id + '" />' +
+                      '<div style="font-size:12.5px;font-weight:700;">🔔 Hlídač cílové ceny (Kč):</div>' +
+                      '<div class="flex items-center gap-1-5">' +
+                        '<input type="number" step="0.1" min="1" name="targetPrice" value="' + esc(existingWatch ? existingWatch.targetPrice : Math.floor(st.bestOffer.price)) + '" class="input-field" style="width:96px;min-height:36px;font-size:13px;" />' +
+                        '<button type="submit" class="btn btn-emerald btn-sm">Hlídat</button>' +
+                      '</div>' +
+                    '</form>' +
+                  '</div>' +
+                '</div>' +
+              '</div>';
+          }
+        }
+
+        if (state.shareProductId) {
+          var isWholeList = state.shareProductId === 'LIST';
+          var sp = !isWholeList ? state.products.find(function (p) { return p.id === state.shareProductId; }) : null;
+          var recipients = ['Pavla', 'Mamka', 'Honza', 'Lukáš'];
+          var previewText = '';
+          if (isWholeList) {
+            previewText = 'Nákupní seznam Regalio (' + state.roomCode + '):\n' +
+              state.familyList.map(function (it) { return (it.done ? '✓ ' : '• ') + it.text; }).join('\n');
+          } else if (sp) {
+            var sst = getProductStats(sp);
+            previewText = 'Tip z Regalia pro ' + state.shareRecipient + ': ' + sp.name + ' (' + sp.packLabel + ') v ' + getStore(sst.bestOffer.storeId).name + ' za ' + fmtPrice(sst.bestOffer.price);
+          }
+
+          html +=
+            '<div class="backdrop" data-close-share="1">' +
+              '<div class="center-modal" style="max-width:440px;" role="dialog" aria-modal="true">' +
+                '<div class="modal-head">' +
+                  '<div style="font-size:16px;font-weight:800;">📤 Sdílet z Regalia</div>' +
+                  '<button type="button" data-action="close-share" class="btn btn-ghost btn-icon">✕</button>' +
+                '</div>' +
+                '<div class="modal-body">' +
+                  '<div>' +
+                    '<div style="font-size:12px;font-weight:700;margin-bottom:6px;">Příjemce:</div>' +
+                    '<div class="flex flex-wrap gap-1-5">' +
+                      recipients.map(function (r) {
+                        return '<button type="button" data-recipient="' + r + '" class="btn btn-sm ' + (state.shareRecipient === r ? 'btn-emerald' : 'btn-white') + '">' + esc(r) + '</button>';
+                      }).join('') +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="subtle-card" style="padding:11px;font-size:12.5px;white-space:pre-line;">' + esc(previewText) + '</div>' +
+                  '<div class="flex gap-2">' +
+                    '<button type="button" data-action="copy-share-text" data-share-text="' + esc(previewText) + '" class="btn btn-emerald flex-1">📋 Kopírovat pro WhatsApp / SMS</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+
+        if (state.cloudModalOpen) {
+          html +=
+            '<div class="backdrop" data-close-cloud="1">' +
+              '<div class="center-modal" style="max-width:450px;" role="dialog" aria-modal="true">' +
+                '<div class="modal-head">' +
+                  '<div style="font-size:16px;font-weight:800;">☁️ Cloud &amp; Sdílená místnost</div>' +
+                  '<button type="button" data-action="close-cloud" class="btn btn-ghost btn-icon">✕</button>' +
+                '</div>' +
+                '<div class="modal-body">' +
+                  '<div class="subtle-card" style="padding:11px;font-size:12.5px;">' +
+                    '<div>Stav: <strong>' + esc(state.cloudLastText) + '</strong></div>' +
+                    '<div style="color:var(--text-muted);margin-top:3px;">Projekt: qhwcdomoviuftvaxdbzf.supabase.co</div>' +
+                  '</div>' +
+                  '<form id="cloud-room-form" class="flex flex-col gap-2">' +
+                    '<label style="font-size:12px;font-weight:700;">Kód sdílené rodinné místnosti</label>' +
+                    '<input type="text" name="roomCode" value="' + esc(state.roomCode) + '" required class="input-field" />' +
+                    '<div class="flex gap-2">' +
+                      '<button type="submit" class="btn btn-emerald flex-1">Uložit a synchronizovat</button>' +
+                      '<button type="button" data-action="sync-now" class="btn btn-white">↻ Načíst</button>' +
+                    '</div>' +
+                  '</form>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+
+        if (state.cartOpen) {
+          var total = 0;
+          var totalHigh = 0;
+          var byStore = {};
+          state.cart.forEach(function (ci) {
+            var p = state.products.find(function (x) { return x.id === ci.productId; });
+            if (!p) return;
+            var st = getProductStats(p);
+            var offer = p.offers.find(function (o) { return o.storeId === ci.storeId; }) || st.bestOffer;
+            total += offer.price * ci.qty;
+            totalHigh += st.maxPrice * ci.qty;
+            if (!byStore[offer.storeId]) byStore[offer.storeId] = [];
+            byStore[offer.storeId].push({ ci: ci, p: p, offer: offer });
+          });
+          var savedMoney = Math.max(0, totalHigh - total);
+          var budgetPct = state.budget > 0 ? Math.min(100, Math.round((total / state.budget) * 100)) : 0;
+
+          var groupsHtml = Object.keys(byStore).map(function (sId) {
+            var store = getStore(sId);
+            var rows = byStore[sId].map(function (row) {
+              return (
+                '<div class="subtle-card" style="padding:10px 11px;display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
+                  '<button type="button" data-cart-check="' + row.p.id + '" style="background:none;border:0;padding:0;display:flex;align-items:center;gap:8px;text-align:left;cursor:pointer;color:var(--text-main);flex:1;min-width:0;">' +
+                    '<span style="font-size:17px;font-weight:800;color:' + (row.ci.checked ? 'var(--emerald)' : 'var(--text-muted)') + ';">' + (row.ci.checked ? '☑' : '☐') + '</span>' +
+                    '<div class="min-w-0">' +
+                      '<div class="truncate" style="font-size:13px;font-weight:700;' + (row.ci.checked ? 'text-decoration:line-through;opacity:0.6;' : '') + '">' + esc(row.p.name) + '</div>' +
+                      '<div class="num" style="font-size:11.5px;color:var(--text-muted);">' + fmtPrice(row.offer.price) + ' / ks</div>' +
+                    '</div>' +
+                  '</button>' +
+                  '<div class="flex items-center gap-1 shrink-0">' +
+                    '<button type="button" data-cart-qty="' + row.p.id + '" data-delta="-1" class="btn btn-white btn-sm" style="width:30px;padding:0;">−</button>' +
+                    '<span class="num" style="font-size:13px;font-weight:800;min-width:18px;text-align:center;">' + row.ci.qty + '</span>' +
+                    '<button type="button" data-cart-qty="' + row.p.id + '" data-delta="1" class="btn btn-white btn-sm" style="width:30px;padding:0;">+</button>' +
+                  '</div>' +
+                '</div>'
+              );
+            }).join('');
+
+            return (
+              '<div>' +
+                '<div class="flex items-center gap-2 mb-1">' +
+                  '<span class="store-dot" style="background:' + store.color + ';">' + store.short + '</span>' +
+                  '<strong style="font-size:13.5px;">' + esc(store.name) + '</strong>' +
+                '</div>' +
+                '<div class="flex flex-col gap-1-5">' + rows + '</div>' +
+              '</div>'
+            );
+          }).join('');
+
+          html +=
+            '<div class="drawer-backdrop" data-close-cart="1">' +
+              '<div class="drawer-panel" role="dialog" aria-modal="true">' +
+                '<div class="modal-head">' +
+                  '<div>' +
+                    '<div style="font-size:16px;font-weight:800;">🛒 Nákupní košík podle obchodů</div>' +
+                    '<div class="num" style="font-size:12px;color:var(--emerald);font-weight:700;">Úspora oproti běžným cenám: ' + fmtPrice(savedMoney) + '</div>' +
+                  '</div>' +
+                  '<button type="button" data-action="close-cart" class="btn btn-ghost btn-icon">✕</button>' +
+                '</div>' +
+                '<div class="modal-body flex-1">' +
+                  '<div class="subtle-card" style="padding:11px;">' +
+                    '<div class="flex items-center justify-between gap-2 mb-1">' +
+                      '<span style="font-size:12px;font-weight:700;">💰 Rozpočet nákupu</span>' +
+                      '<div class="flex items-center gap-1">' +
+                        '<span class="num" style="font-size:12px;font-weight:800;">' + fmtPrice(total) + ' /</span>' +
+                        '<input id="budget-input" type="number" step="50" min="100" value="' + state.budget + '" style="width:74px;padding:2px 6px;border-radius:7px;border:1px solid var(--border-strong);background:var(--bg-surface);color:var(--text-main);font-size:12px;font-weight:800;" />' +
+                        '<span style="font-size:12px;font-weight:700;">Kč</span>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div style="height:8px;border-radius:99px;background:var(--border-soft);overflow:hidden;">' +
+                      '<div style="height:100%;width:' + budgetPct + '%;background:' + (total > state.budget ? 'var(--coral)' : 'var(--emerald)') + ';"></div>' +
+                    '</div>' +
+                  '</div>' +
+                  (groupsHtml || '<div class="subtle-card" style="padding:18px;text-align:center;font-size:13px;">Košík je zatím prázdný. Přidej položky z regálů.</div>') +
+                '</div>' +
+                '<div style="padding:13px 16px;border-top:1.5px solid var(--border-strong);display:flex;align-items:center;justify-content:space-between;gap:10px;">' +
+                  '<div><div style="font-size:11.5px;color:var(--text-muted);font-weight:600;">Celkem u pokladen</div><div class="num" style="font-size:19px;font-weight:800;">' + fmtPrice(total) + '</div></div>' +
+                  '<button type="button" data-action="close-cart" class="btn btn-emerald">Hotovo</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>';
+        }
+
+        return html;
+      }
+
+      // =======================================================================
+      // 10. RESPONZIVNÍ 4KROKOVÝ MOBILNÍ PRŮVODCE (SPOTLIGHT TOUR)
+      // =======================================================================
+      var TOUR_STEPS = [
+        {
+          selector: '[data-tour="badge"]',
+          kicker: 'Krok 1 / 4 • Cenové skóre',
+          title: 'Odznak 0 % znamená historické minimum',
+          text: 'Zelený štítek 0 % ukazuje zboží na nejnižší zaznamenané ceně. Tak hned poznáš skutečnou akci.'
+        },
+        {
+          selector: '[data-tour="unit"]',
+          kicker: 'Krok 2 / 4 • Férové srovnání balení',
+          title: 'Jednotková cena Kč/kg, Kč/l a Kč/ks',
+          text: 'Velká cena ukazuje platbu u pokladny, ale menší řádek pod ní přepočítává cenu na kilogram, litr nebo kus. Snadno tak porovnáš různě velká balení.'
+        },
+        {
+          selector: '[data-tour="compare"]',
+          kicker: 'Krok 3 / 4 • Srovnávač & graf',
+          title: 'Srovnání obchodů a vývoj ceny',
+          text: 'Klepnutím na Porovnat zobrazíš všechny obchody pohromadě, 4týdenní graf vývoje ceny i hlídač limitu.'
+        },
+        {
+          selector: '[data-tour="cart"]',
+          kicker: 'Krok 4 / 4 • Chytrý košík',
+          title: 'Košík roztříděný podle supermarketů',
+          text: 'V košíku se nákup automaticky rozdělí podle jednotlivých obchodů a hlídá tvůj rozpočet i úsporu.'
+        }
+      ];
+
+      function renderTour() {
+        var root = document.getElementById('tour-root');
+        if (!root) return;
+        if (!state.session || !state.tourActive) {
+          document.documentElement.classList.remove('tour-locked');
+          document.body.classList.remove('tour-locked');
+          root.innerHTML = '';
+          return;
+        }
+        document.documentElement.classList.add('tour-locked');
+        document.body.classList.add('tour-locked');
+
+        var step = TOUR_STEPS[state.tourStep] || TOUR_STEPS[0];
+        var target = document.querySelector(step.selector);
+        var ringStyle = 'display:none;';
+        var cardPosStyle = 'bottom:calc(16px + env(safe-area-inset-bottom, 0px));left:16px;';
+
+        if (target) {
+          var r = target.getBoundingClientRect();
+          var vw = window.innerWidth;
+          var vh = window.innerHeight;
+          var pad = vw <= 640 ? 4 : 6;
+          var left = Math.max(8, r.left - pad);
+          var right = Math.min(vw - 8, r.right + pad);
+          var top = Math.max(8, r.top - pad);
+          var bottom = Math.min(vh - 8, r.bottom + pad);
+          ringStyle = 'top:' + top + 'px;left:' + left + 'px;width:' + Math.max(24, right - left) + 'px;height:' + Math.max(24, bottom - top) + 'px;';
+
+          var inUpperHalf = (top + bottom) / 2 < vh * 0.52;
+          if (inUpperHalf) {
+            cardPosStyle = 'bottom:calc(16px + env(safe-area-inset-bottom, 0px));left:16px;';
+          } else {
+            cardPosStyle = 'top:calc(16px + env(safe-area-inset-top, 0px));left:16px;';
+          }
+        }
+
+        root.innerHTML =
+          '<div class="tour-shield"></div>' +
+          '<div class="tour-ring" style="' + ringStyle + '"></div>' +
+          '<div class="tour-card" style="' + cardPosStyle + '">' +
+            '<div class="flex items-center justify-between gap-2 mb-2">' +
+              '<span style="padding:3px 10px;border-radius:999px;background:var(--emerald-soft);color:var(--emerald-dark);font-size:11px;font-weight:800;">' + esc(step.kicker) + '</span>' +
+              '<button type="button" data-action="end-tour" style="background:none;border:0;font-size:12px;font-weight:700;color:var(--text-muted);cursor:pointer;">Přeskočit</button>' +
+            '</div>' +
+            '<h3 style="margin:0 0 6px;font-size:16px;font-weight:800;">' + esc(step.title) + '</h3>' +
+            '<p style="margin:0 0 14px;font-size:13px;color:var(--text-sec);line-height:1.45;">' + esc(step.text) + '</p>' +
+            '<div class="flex items-center justify-between gap-2">' +
+              '<div class="flex gap-1">' +
+                TOUR_STEPS.map(function (_, i) {
+                  return '<span style="height:6px;width:' + (i === state.tourStep ? '20px' : '6px') + ';border-radius:99px;background:' + (i === state.tourStep ? 'var(--emerald)' : 'var(--border-soft)') + ';"></span>';
+                }).join('') +
+              '</div>' +
+              '<div class="flex gap-2">' +
+                (state.tourStep > 0 ? '<button type="button" data-action="prev-tour" class="btn btn-white btn-sm">← Zpět</button>' : '') +
+                '<button type="button" data-action="next-tour" class="btn btn-emerald btn-sm">' + (state.tourStep === TOUR_STEPS.length - 1 ? 'Hotovo ✓' : 'Další →') + '</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      }
+
+      function render() {
+        try {
+          document.documentElement.setAttribute('data-theme', state.theme);
+          var app = document.getElementById('app');
+          if (!app) return;
+
+          if (!state.session) {
+            app.innerHTML = renderLoginGate();
+            renderTour();
+            return;
+          }
+
+          var activeId = document.activeElement ? document.activeElement.id : '';
+          var selStart = (document.activeElement && typeof document.activeElement.selectionStart === 'number') ? document.activeElement.selectionStart : null;
+
+          var bodyHtml = '';
+          if (state.activeView === 'family') bodyHtml = renderFamilyView();
+          else if (state.activeView === 'account') bodyHtml = renderAccountView();
+          else if (state.activeView === 'admin') bodyHtml = renderAdminView();
+          else bodyHtml = renderCatalog();
+
+          app.innerHTML = renderHeader() + renderFilterBar() + bodyHtml + renderModals();
+          renderTour();
+
+          if (activeId === 'search-input' || activeId === 'max-price-input' || activeId === 'budget-input') {
+            var el = document.getElementById(activeId);
+            if (el) {
+              el.focus();
+              if (selStart !== null && el.type !== 'number') {
+                try { el.setSelectionRange(selStart, selStart); } catch (e) {}
+              }
+            }
+          }
+        } catch (err) {
+          var fallbackApp = document.getElementById('app');
+          if (fallbackApp) {
+            fallbackApp.innerHTML = '<div style="padding:20px;font-family:sans-serif;"><h2>Regalio</h2><p>Obnovuji rozhraní...</p></div>';
+          }
+        }
+      }
+
+      // =======================================================================
+      // 11. DELEGOVANÉ OVLÁDÁNÍ UDÁLOSTÍ
+      // =======================================================================
+      document.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-action], [data-store], [data-cat], [data-sort], [data-cart-toggle], [data-quick-family], [data-compare], [data-share-prod], [data-del-offer], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del]');
+
+        if (btn) {
+          var action = btn.getAttribute('data-action');
+          if (action === 'toggle-more') {
+            ev.stopPropagation();
+            state.moreMenuOpen = !state.moreMenuOpen;
+            state.sortMenuOpen = false;
+            render();
+            return;
+          }
+          if (action === 'toggle-sort') {
+            ev.stopPropagation();
+            state.sortMenuOpen = !state.sortMenuOpen;
+            state.moreMenuOpen = false;
+            render();
+            return;
+          }
+          if (action === 'toggle-filters') { state.filtersOpen = !state.filtersOpen; render(); return; }
+          if (action === 'close-filters') { state.filtersOpen = false; render(); return; }
+          if (action === 'reset-filters') {
+            state.selectedStores = [];
+            state.activeCategory = 'all';
+            state.onlyBestPrices = false;
+            state.onlyInCart = false;
+            state.maxPrice = '';
+            state.searchQuery = '';
+            render();
+            return;
+          }
+          if (action === 'clear-search') { state.searchQuery = ''; render(); return; }
+          if (action === 'toggle-best') { state.onlyBestPrices = !state.onlyBestPrices; render(); return; }
+          if (action === 'toggle-incart') { state.onlyInCart = !state.onlyInCart; render(); return; }
+          if (action === 'toggle-theme') {
+            state.theme = state.theme === 'dark' ? 'light' : 'dark';
+            state.moreMenuOpen = false;
+            persistAll(false);
+            render();
+            return;
+          }
+          if (action === 'nav-catalog') { state.activeView = 'catalog'; state.moreMenuOpen = false; render(); return; }
+          if (action === 'nav-family') { state.activeView = 'family'; state.moreMenuOpen = false; render(); return; }
+          if (action === 'nav-account') { state.activeView = 'account'; state.moreMenuOpen = false; render(); return; }
+          if (action === 'nav-admin') { state.activeView = 'admin'; state.moreMenuOpen = false; render(); return; }
+          if (action === 'open-cart') { state.cartOpen = true; state.moreMenuOpen = false; render(); return; }
+          if (action === 'close-cart') { state.cartOpen = false; render(); return; }
+          if (action === 'logout') { logoutUser(); return; }
+          if (action === 'open-feedback') {
+            state.feedbackModalOpen = true;
+            state.moreMenuOpen = false;
+            render();
+            if (isAdmin()) pullAdminFeedback(false);
+            return;
+          }
+          if (action === 'close-feedback') { state.feedbackModalOpen = false; render(); return; }
+          if (action === 'refresh-feedback') { pullAdminFeedback(true); return; }
+          if (action === 'copy-feedback') { copyFeedbackSummary(); return; }
+          if (action === 'close-compare') { state.compareProductId = null; render(); return; }
+          if (action === 'open-share-list') { state.shareProductId = 'LIST'; render(); return; }
+          if (action === 'close-share') { state.shareProductId = null; render(); return; }
+          if (action === 'copy-share-text') {
+            copyTextSafe(btn.getAttribute('data-share-text') || '');
+            showToast('Text zkopírován do schránky ✓');
+            return;
+          }
+          if (action === 'open-cloud') { state.cloudModalOpen = true; state.moreMenuOpen = false; render(); return; }
+          if (action === 'close-cloud') { state.cloudModalOpen = false; render(); return; }
+          if (action === 'sync-now') { pullRoomFromSupabase(true); return; }
+          if (action === 'start-tour') {
+            state.activeView = 'catalog';
+            state.moreMenuOpen = false;
+            state.tourActive = true;
+            state.tourStep = 0;
+            render();
+            return;
+          }
+          if (action === 'end-tour') { markTourSeen(); render(); return; }
+          if (action === 'prev-tour') { state.tourStep = Math.max(0, state.tourStep - 1); render(); return; }
+          if (action === 'next-tour') {
+            if (state.tourStep >= TOUR_STEPS.length - 1) markTourSeen();
+            else state.tourStep++;
+            render();
+            return;
+          }
+
+          var stId = btn.getAttribute('data-store');
+          if (stId) { toggleStoreFilter(stId); return; }
+
+          var catId = btn.getAttribute('data-cat');
+          if (catId) { state.activeCategory = catId; render(); return; }
+
+          var sortId = btn.getAttribute('data-sort');
+          if (sortId) { state.sortBy = sortId; state.sortMenuOpen = false; render(); return; }
+
+          var cartProdId = btn.getAttribute('data-cart-toggle');
+          if (cartProdId) { toggleCartProduct(cartProdId, btn.getAttribute('data-store-id')); return; }
+
+          var qfId = btn.getAttribute('data-quick-family');
+          if (qfId) {
+            var qp = state.products.find(function (p) { return p.id === qfId; });
+            if (qp) {
+              var qst = getProductStats(qp);
+              state.familyList.unshift({
+                id: 'f_' + Date.now(),
+                text: qp.name + ' (' + getStore(qst.bestOffer.storeId).name + ' – ' + fmtPrice(qst.bestOffer.price) + ')',
+                author: state.session ? state.session.displayName : 'Regalio',
+                done: false
+              });
+              persistAll(true);
+              showToast('Uloženo do Rodinného seznamu ✓');
+            }
+            return;
+          }
+
+          var compId = btn.getAttribute('data-compare');
+          if (compId) { state.compareProductId = compId; render(); return; }
+
+          var spProdId = btn.getAttribute('data-share-prod');
+          if (spProdId) { state.compareProductId = null; state.shareProductId = spProdId; render(); return; }
+
+          var delProdId = btn.getAttribute('data-del-offer');
+          if (delProdId && isAdmin()) {
+            var offerId = btn.getAttribute('data-offer-id');
+            var targetProd = state.products.find(function (p) { return p.id === delProdId; });
+            if (targetProd && targetProd.offers.length > 1) {
+              targetProd.offers = targetProd.offers.filter(function (o) { return o.id !== offerId; });
+              persistAll(true);
+              render();
+              showToast('Nabídka smazána');
+            }
+            return;
+          }
+
+          var authTab = btn.getAttribute('data-auth-tab');
+          if (authTab) { state.authTab = authTab; state.authError = ''; render(); return; }
+
+          var fbCat = btn.getAttribute('data-fb-cat');
+          if (fbCat) { state.feedbackCategory = fbCat; render(); return; }
+
+          var fbFilter = btn.getAttribute('data-fb-filter');
+          if (fbFilter) { state.feedbackFilter = fbFilter; render(); return; }
+
+          var fbRes = btn.getAttribute('data-fb-resolve');
+          if (fbRes && isAdmin()) {
+            var it = state.feedbackItems.find(function (x) { return x.id === fbRes; });
+            if (it) {
+              it.resolved = !it.resolved;
+              safeSetJSON(LS_FEEDBACK, state.feedbackItems);
+              saveAdminInboxToSupabase(state.feedbackItems);
+              render();
+            }
+            return;
+          }
+
+          var fbDel = btn.getAttribute('data-fb-del');
+          if (fbDel && isAdmin()) {
+            state.feedbackItems = state.feedbackItems.filter(function (x) { return x.id !== fbDel; });
+            safeSetJSON(LS_FEEDBACK, state.feedbackItems);
+            saveAdminInboxToSupabase(state.feedbackItems);
+            render();
+            showToast('Zpráva smazána');
+            return;
+          }
+
+          var rec = btn.getAttribute('data-recipient');
+          if (rec) { state.shareRecipient = rec; render(); return; }
+
+          var cqId = btn.getAttribute('data-cart-qty');
+          if (cqId) { changeCartQty(cqId, parseInt(btn.getAttribute('data-delta'), 10) || 0); return; }
+
+          var ccId = btn.getAttribute('data-cart-check');
+          if (ccId) { toggleCartChecked(ccId); return; }
+
+          var ftId = btn.getAttribute('data-family-toggle');
+          if (ftId) {
+            var fi = state.familyList.find(function (x) { return x.id === ftId; });
+            if (fi) { fi.done = !fi.done; persistAll(true); render(); }
+            return;
+          }
+
+          var fdId = btn.getAttribute('data-family-del');
+          if (fdId) {
+            state.familyList = state.familyList.filter(function (x) { return x.id !== fdId; });
+            persistAll(true);
+            render();
+            return;
+          }
+        }
+
+        var changed = false;
+        if (state.moreMenuOpen) { state.moreMenuOpen = false; changed = true; }
+        if (state.sortMenuOpen) { state.sortMenuOpen = false; changed = true; }
+        if (ev.target && ev.target.getAttribute) {
+          if (ev.target.getAttribute('data-close-filters')) { state.filtersOpen = false; changed = true; }
+          if (ev.target.getAttribute('data-close-feedback')) { state.feedbackModalOpen = false; changed = true; }
+          if (ev.target.getAttribute('data-close-compare')) { state.compareProductId = null; changed = true; }
+          if (ev.target.getAttribute('data-close-share')) { state.shareProductId = null; changed = true; }
+          if (ev.target.getAttribute('data-close-cloud')) { state.cloudModalOpen = false; changed = true; }
+          if (ev.target.getAttribute('data-close-cart')) { state.cartOpen = false; changed = true; }
+        }
+        if (changed) render();
+      });
+
+      document.addEventListener('input', function (ev) {
+        if (!ev.target) return;
+        if (ev.target.id === 'search-input') {
+          state.searchQuery = ev.target.value;
+          render();
+        } else if (ev.target.id === 'max-price-input') {
+          state.maxPrice = ev.target.value;
+          render();
+        } else if (ev.target.id === 'budget-input') {
+          var v = parseFloat(ev.target.value);
+          if (!isNaN(v) && v >= 0) {
+            state.budget = v;
+            persistAll(true);
+            render();
+          }
+        } else if (ev.target.id === 'login-username') {
+          state.authLoginUsername = ev.target.value;
+        } else if (ev.target.id === 'reg-display') {
+          state.authRegDisplay = ev.target.value;
+        } else if (ev.target.id === 'reg-username') {
+          state.authRegUsername = ev.target.value;
+        }
+      });
+
+      document.addEventListener('submit', function (ev) {
+        if (!ev.target) return;
+        if (ev.target.id === 'login-form') handleLoginSubmit(ev);
+        else if (ev.target.id === 'register-form') handleRegisterSubmit(ev);
+        else if (ev.target.id === 'feedback-form') submitFeedback(ev);
+        else if (ev.target.id === 'admin-add-offer-form') handleAddOfferSubmit(ev);
+        else if (ev.target.id === 'admin-new-product-form') handleNewProductSubmit(ev);
+        else if (ev.target.id === 'watch-price-form') {
+          ev.preventDefault();
+          var pid = ev.target.productId.value;
+          var tp = parseFloat(String(ev.target.targetPrice.value || '').replace(',', '.'));
+          if (pid && !isNaN(tp) && tp > 0) {
+            state.priceWatches = state.priceWatches.filter(function (w) { return w.productId !== pid; });
+            state.priceWatches.unshift({ productId: pid, targetPrice: tp, watchMin: true });
+            persistAll(true);
+            render();
+            showToast('Hlídač ceny nastaven na ' + fmtPrice(tp));
+          }
+        } else if (ev.target.id === 'family-add-form') {
+          ev.preventDefault();
+          var txt = String(ev.target.text.value || '').trim();
+          if (!txt) return;
+          state.familyList.unshift({
+            id: 'f_' + Date.now(),
+            text: txt,
+            author: state.session ? state.session.displayName : 'Člen domácnosti',
+            done: false
+          });
+          persistAll(true);
+          render();
+        } else if (ev.target.id === 'cloud-room-form') {
+          ev.preventDefault();
+          var rc = String(ev.target.roomCode.value || '').trim().toLowerCase();
+          if (rc) {
+            state.roomCode = rc;
+            state.cloudModalOpen = false;
+            persistAll(true);
+            pullRoomFromSupabase(true);
+            render();
+          }
+        }
+      });
+
+      window.addEventListener('resize', function () {
+        if (state.tourActive) renderTour();
+      });
+
+      // =======================================================================
+      // 12. SPUŠTĚNÍ APLIKACE
+      // =======================================================================
+      seedBuiltinAdmin();
+      render();
+      if (state.session) {
+        pullRoomFromSupabase(false);
+        if (isAdmin()) pullAdminFeedback(false);
+      }
+    })();
+  </script>
+</body>
+</html>
