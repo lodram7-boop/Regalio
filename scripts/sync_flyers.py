@@ -23,11 +23,14 @@ SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "").strip()
 ROOM_CODE = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
 
-GEMINI_MODEL = "gemini-4-hydrogen"
-MAX_STORES_PER_RUN = 2
-MAX_OFFERS_PER_CALL = 60
-MAX_FALLBACK_IMAGES_PER_STORE = 2
-PAUSE_BETWEEN_STORES = 3.0
+PRIMARY_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
+BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen").strip()
+
+MAX_STORES_PER_RUN = 1
+MAX_OFFERS_PER_CALL = 50
+MAX_FALLBACK_IMAGES_PER_STORE = 1
+PAUSE_BETWEEN_CALLS = 5.0
+SNIPPET_CHARS = 9000
 
 HEADERS = {
     "User-Agent": (
@@ -63,13 +66,32 @@ def save_json(path: Path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _post_gemini_model(model_name: str, payload: dict):
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model_name}:generateContent?key={GEMINI_API_KEY}"
+    )
+    resp = requests.post(url, json=payload, timeout=75)
+    if resp.status_code in (404, 429, 500, 502, 503, 504):
+        raise requests.HTTPError(
+            f"{resp.status_code} Error for url: {url}",
+            response=resp,
+        )
+    resp.raise_for_status()
+    data = resp.json()
+    candidates = data.get("candidates") or []
+    content_parts = (
+        ((candidates[0].get("content") or {}).get("parts")) or []
+        if candidates
+        else []
+    )
+    return content_parts[0].get("text", "") if content_parts else ""
+
+
 def call_gemini(parts: list, response_schema: dict | None = None):
     if not GEMINI_API_KEY:
         raise RuntimeError("Chybí GEMINI_API_KEY")
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
-    )
+
     gen_config = {
         "temperature": 0.1,
         "responseMimeType": "application/json",
@@ -82,38 +104,32 @@ def call_gemini(parts: list, response_schema: dict | None = None):
         "generationConfig": gen_config,
     }
 
+    models_to_try = [PRIMARY_GEMINI_MODEL]
+    if BACKUP_GEMINI_MODEL and BACKUP_GEMINI_MODEL not in models_to_try:
+        models_to_try.append(BACKUP_GEMINI_MODEL)
+
     last_exc = None
-    for attempt in range(2):
-        try:
-            resp = requests.post(url, json=payload, timeout=90)
-            if resp.status_code in (429, 500, 502, 503, 504):
-                raise requests.HTTPError(
-                    f"{resp.status_code} Server Error for url: {url}",
-                    response=resp,
-                )
-            resp.raise_for_status()
-            data = resp.json()
-            candidates = data.get("candidates") or []
-            content_parts = (
-                ((candidates[0].get("content") or {}).get("parts")) or []
-                if candidates
-                else []
-            )
-            text = content_parts[0].get("text", "") if content_parts else ""
-            if not text.strip():
-                if response_schema and response_schema.get("type") == "ARRAY":
-                    return []
-                return {}
-            return json.loads(text)
-        except Exception as exc:
-            last_exc = exc
-            if attempt < 1:
-                time.sleep(3 * (attempt + 1))
-            else:
-                raise last_exc
+    for m_idx, model_name in enumerate(models_to_try):
+        if m_idx > 0:
+            time.sleep(PAUSE_BETWEEN_CALLS)
+        for attempt in range(2):
+            try:
+                text = _post_gemini_model(model_name, payload)
+                if not text.strip():
+                    if response_schema and response_schema.get("type") == "ARRAY":
+                        return []
+                    return {}
+                return json.loads(text)
+            except Exception as exc:
+                last_exc = exc
+                if attempt < 1:
+                    time.sleep(PAUSE_BETWEEN_CALLS)
+                else:
+                    break
+    raise last_exc
 
 
-def extract_candidate_images(html: str, base_url: str, limit: int = 8) -> list[str]:
+def extract_candidate_images(html: str, base_url: str, limit: int = 5) -> list[str]:
     imgs: list[str] = []
     attr_matches = re.findall(
         r'(?:src|data-src|data-lazy-src|data-original|data-full|data-image)=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']',
@@ -155,15 +171,15 @@ def fetch_page_data(url: str) -> tuple[str, str, list[str]]:
             clean = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", html, flags=re.S | re.I)
             clean = re.sub(r"<[^>]+>", " ", clean)
             clean = re.sub(r"\s+", " ", clean).strip()
-            snippet = clean[1200:15200] if len(clean) > 3000 else clean[:14000]
-            imgs = extract_candidate_images(html, url, limit=8)
-            return digest, f"URL: {url}\nTEXT_SNIPPET: {snippet}", imgs
+            snippet = clean[1200 : 1200 + SNIPPET_CHARS] if len(clean) > 2500 else clean[:SNIPPET_CHARS]
+            imgs = extract_candidate_images(html, url, limit=5)
+            return digest, f"URL: {url}\nTEXT: {snippet}", imgs
         except Exception as exc:
             last_exc = exc
             if attempt < 1:
-                time.sleep(3 * (attempt + 1))
+                time.sleep(3)
             else:
-                return f"err:{last_exc}", f"URL: {url}\nFETCH_ERROR: {last_exc}", []
+                return f"err:{last_exc}", f"URL: {url}\nERR: {last_exc}", []
 
 
 def evaluate_and_extract_from_text(
@@ -173,21 +189,15 @@ def evaluate_and_extract_from_text(
     now_iso: str,
     max_items: int = MAX_OFFERS_PER_CALL,
 ) -> dict:
+    compact_prev = {
+        "last_eval": prev_state.get("last_eval"),
+    }
     prompt = (
-        f"Jsi analytik akčních letáků a slev pro obchod {store}. Aktuální čas (UTC): {now_iso}.\n"
-        f"Předchozí stav: {json.dumps(prev_state, ensure_ascii=False)}\n"
-        f"Text ze stránky: {page_summary}\n\n"
-        "Proveď dva kroky:\n"
-        "1) Vyhodnoť stav letáků/slev: new_flyer_detected (true/false), estimated_next_flyer_date (YYYY-MM-DD nebo null), "
-        "reason (stručné české shrnutí zda je nový leták, jaká je platnost a kdy zhruba přijde další).\n"
-        f"2) Vytáhni z textu co nejvíce konkrétních akčních produktů s cenou (nejvýše {max_items} položek), "
-        "aby šlo v obchodě snadno najít správný produkt. Pro každý produkt uveď:\n"
-        "   - name: konkrétní název produktu\n"
-        "   - brand: značka produktu (např. 'Madeta', 'Müller', 'Pilsner Urquell', 'Lidl'), nebo null pokud není jasná\n"
-        "   - price: akční cena jako číslo v Kč\n"
-        "   - unit_label: balení/jednotka (např. '250 g', '1 kg', '1 l', '1 ks')\n"
-        "   - category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
-        "   - valid_to: datum konce platnosti (YYYY-MM-DD) pokud je uvedeno, jinak null"
+        f"Obchod: {store}. Čas UTC: {now_iso}. Stav: {json.dumps(compact_prev, ensure_ascii=False)}\n"
+        f"{page_summary}\n\n"
+        "1) Urči new_flyer_detected (bool), estimated_next_flyer_date (YYYY-MM-DD|null) a stručný reason (česky).\n"
+        f"2) Vytáhni max {max_items} akčních položek s cenou: name, brand (značka|null), price (číslo Kč), "
+        "unit_label (např. '250 g', '1 kg', '1 l', '1 ks'), category ('mléčné','maso','pečivo','ovoce-zelenina','trvanlivé','nápoje','drogerie'), valid_to (YYYY-MM-DD|null)."
     )
     schema = {
         "type": "OBJECT",
@@ -219,15 +229,8 @@ def evaluate_and_extract_from_text(
 def extract_offers_from_image(store: str, image_bytes: bytes, page_index: int) -> list[dict]:
     b64 = base64.b64encode(image_bytes).decode("ascii")
     prompt = (
-        f"Toto je záložní obrázek {page_index} akční nabídky obchodu {store} (v textu nebyly nalezeny položky). "
-        "Vytáhni zřetelné akční produkty s cenou včetně značky, pokud je čitelná:\n"
-        "- name: název produktu\n"
-        "- brand: značka produktu nebo null\n"
-        "- price: cena jako číslo v Kč\n"
-        "- unit_label: balení/jednotka (např. '250 g', '1 kg', '1 l', '1 ks')\n"
-        "- category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
-        "- valid_to: datum konce platnosti (YYYY-MM-DD) nebo null\n"
-        "- box_2d: [ymin, xmin, ymax, xmax] na stupnici 0..1000"
+        f"Záložní obrázek {page_index} akcí pro {store} (v textu nebyly položky). "
+        "Vytáhni produkty s cenou: name, brand (značka|null), price (číslo Kč), unit_label, category, valid_to, box_2d [ymin,xmin,ymax,xmax] 0..1000."
     )
     schema = {
         "type": "ARRAY",
@@ -309,7 +312,7 @@ def apply_third_level_fallback(
 ) -> tuple[list[dict], int, str]:
     store_items = fallback_catalog.get(store)
     if not isinstance(store_items, list) or not store_items:
-        return existing_offers, 0, "3. záložní úroveň: ponechána stávající data (bez záložního seznamu)"
+        return existing_offers, 0, "3. záložní úroveň: ponechána stávající data"
 
     count = 0
     for item in store_items[:MAX_OFFERS_PER_CALL]:
@@ -341,7 +344,7 @@ def apply_third_level_fallback(
         count += 1
 
     if count > 0:
-        return existing_offers, count, f"3. záložní úroveň: načteno {count} položek z fallback_offers.json"
+        return existing_offers, count, f"3. záložní úroveň: načteno {count} položek"
     return existing_offers, 0, "3. záložní úroveň: ponechána stávající data"
 
 
@@ -425,7 +428,7 @@ def main():
 
     for idx_store, src in enumerate(batch_sources):
         if idx_store > 0:
-            time.sleep(PAUSE_BETWEEN_STORES)
+            time.sleep(PAUSE_BETWEEN_CALLS)
 
         store = src.get("store", "Obchod")
         candidate_urls: list[str] = []
@@ -451,6 +454,9 @@ def main():
         succeeded_from_web = False
 
         for url_idx, url in enumerate(candidate_urls, start=1):
+            if url_idx > 1:
+                time.sleep(PAUSE_BETWEEN_CALLS)
+
             digest, summary, cand_imgs = fetch_page_data(url)
             if digest.startswith("err:"):
                 print(f"[{store}] Zdroj #{url_idx} ({url}) selhal: {digest[4:]}")
@@ -464,7 +470,7 @@ def main():
                 break
 
             if not (page_changed or last_checked_day != today_day):
-                eval_summary["reason"] = f"Zdroj #{url_idx} beze změny od poslední kontroly"
+                eval_summary["reason"] = f"Zdroj #{url_idx} beze změny"
                 print(f"[{store}] {eval_summary['reason']}")
                 succeeded_from_web = True
                 break
@@ -506,7 +512,6 @@ def main():
                     added_or_updated += 1
                     extracted_count += 1
 
-                # Záložní obrázkový fallback jen když z textu vzešlo 0 položek
                 if extracted_count == 0 and cand_imgs:
                     img_used = 0
                     for img_url in cand_imgs:
@@ -519,8 +524,9 @@ def main():
                             if pil_img.width < 250 or pil_img.height < 250:
                                 continue
                             img_used += 1
+                            time.sleep(PAUSE_BETWEEN_CALLS)
                             buf = io.BytesIO()
-                            pil_img.convert("RGB").save(buf, format="JPEG", quality=86)
+                            pil_img.convert("RGB").save(buf, format="JPEG", quality=84)
                             img_items = extract_offers_from_image(store, buf.getvalue(), img_used)
                             for item in img_items[:MAX_OFFERS_PER_CALL]:
                                 name = (item.get("name") or "").strip()
@@ -561,9 +567,9 @@ def main():
                     succeeded_from_web = True
                     break
                 else:
-                    print(f"[{store}] Zdroj #{url_idx} nevrátil žádné položky, zkouším další záložní zdroj.")
+                    print(f"[{store}] Zdroj #{url_idx} bez položek, zkouším další zdroj.")
             except Exception as exc:
-                eval_summary["reason"] = f"[Zdroj #{url_idx}] Chyba zpracování: {exc}"
+                eval_summary["reason"] = f"[Zdroj #{url_idx}] Chyba: {exc}"
                 print(f"[{store}] {eval_summary['reason']}")
 
         if not succeeded_from_web:
@@ -595,8 +601,8 @@ def main():
     supabase_upsert_room_row(ROOM_CODE, room_payload, now_iso)
 
     print(
-        f"Hotovo. Zpracováno v této dávce: {len(batch_sources)}/{len(sources)}, "
-        f"upraveno/přidáno položek: {added_or_updated} (celkem v nabídce: {len(existing_offers)})"
+        f"Hotovo. V této dávce: {len(batch_sources)}/{len(sources)}, "
+        f"upraveno/přidáno: {added_or_updated} (celkem v nabídce: {len(existing_offers)})"
     )
 
 
