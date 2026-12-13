@@ -2,19 +2,19 @@
   "sources": [
     {
       "store": "Lidl",
-      "page_url": "https://www.lidl.cz/c/letak/s10008000",
+      "page_url": "https://www.kupi.cz/letaky/lidl",
       "flyer_images": [],
       "expected_cycle_days": 7
     },
     {
       "store": "Kaufland",
-      "page_url": "https://www.kaufland.cz/aktualni-letak.html",
+      "page_url": "https://www.kupi.cz/letaky/kaufland",
       "flyer_images": [],
       "expected_cycle_days": 7
     },
     {
       "store": "Penny",
-      "page_url": "https://www.penny.cz/letak",
+      "page_url": "https://www.kupi.cz/letaky/penny-market",
       "flyer_images": [],
       "expected_cycle_days": 7
     },
