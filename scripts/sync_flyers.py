@@ -19,7 +19,7 @@ STATE_FILE = ROOT / "data" / "flyer_state.json"
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "").strip()
-ROOM_ID = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
+ROOM_CODE = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
 
 GEMINI_MODEL = "gemini-2.5-flash"
 HEADERS = {
@@ -184,7 +184,7 @@ def supabase_ready() -> bool:
     return bool(SUPABASE_URL and SUPABASE_KEY and SUPABASE_URL.startswith(("http://", "https://")))
 
 
-def supabase_get_room() -> dict | None:
+def supabase_get_room_row() -> dict | None:
     if not supabase_ready():
         print("[Supabase] Přeskočeno čtení: chybí nebo je neplatné SUPABASE_URL / SUPABASE_KEY")
         return None
@@ -194,7 +194,7 @@ def supabase_get_room() -> dict | None:
     }
     r = requests.get(
         f"{SUPABASE_URL}/rest/v1/regalio_rooms",
-        params={"room_id": f"eq.{ROOM_ID}", "select": "*"},
+        params={"room_code": f"eq.{ROOM_CODE}", "select": "room_code,payload,updated_at"},
         headers=headers,
         timeout=20,
     )
@@ -203,7 +203,7 @@ def supabase_get_room() -> dict | None:
     return rows[0] if rows else None
 
 
-def supabase_upsert_room(room_payload: dict):
+def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
     if not supabase_ready():
         print("[Supabase] Přeskočen zápis: chybí nebo je neplatné SUPABASE_URL / SUPABASE_KEY")
         return
@@ -213,11 +213,16 @@ def supabase_upsert_room(room_payload: dict):
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=minimal",
     }
+    body = {
+        "room_code": room_code,
+        "payload": payload,
+        "updated_at": updated_at,
+    }
     r = requests.post(
         f"{SUPABASE_URL}/rest/v1/regalio_rooms",
-        params={"on_conflict": "room_id"},
+        params={"on_conflict": "room_code"},
         headers=headers,
-        json=room_payload,
+        json=body,
         timeout=25,
     )
     r.raise_for_status()
@@ -228,8 +233,18 @@ def main():
     today_day = now_iso[:10]
     sources = load_json(SOURCES_FILE, {"sources": []}).get("sources", [])
     state = load_json(STATE_FILE, {"last_run": None, "stores": {}})
-    room_row = supabase_get_room() or {"room_id": ROOM_ID}
-    existing_offers = room_row.get("offers") if isinstance(room_row.get("offers"), list) else []
+
+    existing_row = supabase_get_room_row()
+    room_payload = (
+        existing_row.get("payload")
+        if existing_row and isinstance(existing_row.get("payload"), dict)
+        else {}
+    )
+    existing_offers = (
+        room_payload.get("offers")
+        if isinstance(room_payload.get("offers"), list)
+        else []
+    )
 
     added_or_updated = 0
 
@@ -324,14 +339,15 @@ def main():
     state["last_sync_count"] = added_or_updated
     save_json(STATE_FILE, state)
 
-    room_row["offers"] = existing_offers
-    room_row["flyer_sync_status"] = {
+    room_payload["offers"] = existing_offers
+    room_payload["flyer_sync_status"] = {
         "last_run": now_iso,
         "updated_offers": added_or_updated,
         "stores": state["stores"],
     }
-    room_row["updated_at"] = now_iso
-    supabase_upsert_room(room_row)
+    room_payload["updated_at"] = now_iso
+
+    supabase_upsert_room_row(ROOM_CODE, room_payload, now_iso)
 
     print(f"Hotovo. Zkontrolováno obchodů: {len(sources)}, upraveno/přidáno položek: {added_or_updated}")
 
