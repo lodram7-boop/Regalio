@@ -1,0 +1,40 @@
+{
+  "sources": [
+    {
+      "store": "Lidl",
+      "page_url": "https://www.lidl.cz/c/letak/s10008000",
+      "flyer_images": [],
+      "expected_cycle_days": 7
+    },
+    {
+      "store": "Kaufland",
+      "page_url": "https://www.kaufland.cz/aktualni-letak.html",
+      "flyer_images": [],
+      "expected_cycle_days": 7
+    },
+    {
+      "store": "Penny",
+      "page_url": "https://www.penny.cz/letak",
+      "flyer_images": [],
+      "expected_cycle_days": 7
+    },
+    {
+      "store": "Albert",
+      "page_url": "https://www.albert.cz/aktualni-letaky",
+      "flyer_images": [],
+      "expected_cycle_days": 7
+    },
+    {
+      "store": "Billa",
+      "page_url": "https://www.billa.cz/akcni-letak",
+      "flyer_images": [],
+      "expected_cycle_days": 7
+    },
+    {
+      "store": "Tesco",
+      "page_url": "https://itesco.cz/akcni-nabidky/akcni-letaky/",
+      "flyer_images": [],
+      "expected_cycle_days": 7
+    }
+  ]
+}
