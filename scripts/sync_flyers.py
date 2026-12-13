@@ -1,12 +1,16 @@
+import base64
 import hashlib
+import io
 import json
 import os
 import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urljoin
 
 import requests
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES_FILE = ROOT / "data" / "flyer_sources.json"
@@ -22,6 +26,7 @@ ROOM_CODE = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
 GEMINI_MODEL = "gemini-4-hydrogen"
 MAX_STORES_PER_RUN = 2
 MAX_OFFERS_PER_CALL = 60
+MAX_FALLBACK_IMAGES_PER_STORE = 2
 PAUSE_BETWEEN_STORES = 3.0
 
 HEADERS = {
@@ -108,9 +113,33 @@ def call_gemini(parts: list, response_schema: dict | None = None):
                 raise last_exc
 
 
-def fetch_page_text(url: str) -> tuple[str, str]:
+def extract_candidate_images(html: str, base_url: str, limit: int = 8) -> list[str]:
+    imgs: list[str] = []
+    attr_matches = re.findall(
+        r'(?:src|data-src|data-lazy-src|data-original|data-full|data-image)=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']',
+        html,
+        flags=re.I,
+    )
+    for raw in attr_matches:
+        full = urljoin(base_url, raw.strip())
+        low = full.lower()
+        if not full.startswith(("http://", "https://")):
+            continue
+        if any(
+            skip in low
+            for skip in ("logo", "icon", "sprite", "avatar", ".svg", "favicon", "badge")
+        ):
+            continue
+        if full not in imgs:
+            imgs.append(full)
+        if len(imgs) >= limit:
+            break
+    return imgs
+
+
+def fetch_page_data(url: str) -> tuple[str, str, list[str]]:
     if not url:
-        return "", ""
+        return "", "", []
     last_exc = None
     for attempt in range(2):
         try:
@@ -127,13 +156,14 @@ def fetch_page_text(url: str) -> tuple[str, str]:
             clean = re.sub(r"<[^>]+>", " ", clean)
             clean = re.sub(r"\s+", " ", clean).strip()
             snippet = clean[1200:15200] if len(clean) > 3000 else clean[:14000]
-            return digest, f"URL: {url}\nTEXT_SNIPPET: {snippet}"
+            imgs = extract_candidate_images(html, url, limit=8)
+            return digest, f"URL: {url}\nTEXT_SNIPPET: {snippet}", imgs
         except Exception as exc:
             last_exc = exc
             if attempt < 1:
                 time.sleep(3 * (attempt + 1))
             else:
-                return f"err:{last_exc}", f"URL: {url}\nFETCH_ERROR: {last_exc}"
+                return f"err:{last_exc}", f"URL: {url}\nFETCH_ERROR: {last_exc}", []
 
 
 def evaluate_and_extract_from_text(
@@ -149,7 +179,7 @@ def evaluate_and_extract_from_text(
         f"Text ze stránky: {page_summary}\n\n"
         "Proveď dva kroky:\n"
         "1) Vyhodnoť stav letáků/slev: new_flyer_detected (true/false), estimated_next_flyer_date (YYYY-MM-DD nebo null), "
-        "reason (stručné české shrnutí).\n"
+        "reason (stručné české shrnutí zda je nový leták, jaká je platnost a kdy zhruba přijde další).\n"
         f"2) Vytáhni z textu co nejvíce konkrétních akčních produktů s cenou (nejvýše {max_items} položek), "
         "aby šlo v obchodě snadno najít správný produkt. Pro každý produkt uveď:\n"
         "   - name: konkrétní název produktu\n"
@@ -184,6 +214,67 @@ def evaluate_and_extract_from_text(
         "required": ["new_flyer_detected", "reason", "offers"],
     }
     return call_gemini([{"text": prompt}], schema)
+
+
+def extract_offers_from_image(store: str, image_bytes: bytes, page_index: int) -> list[dict]:
+    b64 = base64.b64encode(image_bytes).decode("ascii")
+    prompt = (
+        f"Toto je záložní obrázek {page_index} akční nabídky obchodu {store} (v textu nebyly nalezeny položky). "
+        "Vytáhni zřetelné akční produkty s cenou včetně značky, pokud je čitelná:\n"
+        "- name: název produktu\n"
+        "- brand: značka produktu nebo null\n"
+        "- price: cena jako číslo v Kč\n"
+        "- unit_label: balení/jednotka (např. '250 g', '1 kg', '1 l', '1 ks')\n"
+        "- category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
+        "- valid_to: datum konce platnosti (YYYY-MM-DD) nebo null\n"
+        "- box_2d: [ymin, xmin, ymax, xmax] na stupnici 0..1000"
+    )
+    schema = {
+        "type": "ARRAY",
+        "items": {
+            "type": "OBJECT",
+            "properties": {
+                "name": {"type": "STRING"},
+                "brand": {"type": "STRING", "nullable": True},
+                "price": {"type": "NUMBER"},
+                "unit_label": {"type": "STRING"},
+                "category": {"type": "STRING"},
+                "valid_to": {"type": "STRING", "nullable": True},
+                "box_2d": {
+                    "type": "ARRAY",
+                    "items": {"type": "INTEGER"},
+                },
+            },
+            "required": ["name", "price"],
+        },
+    }
+    return call_gemini(
+        [
+            {"text": prompt},
+            {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
+        ],
+        schema,
+    )
+
+
+def crop_offer_image(img: Image.Image, box_2d: list[int] | None, out_path: Path) -> bool:
+    if not box_2d or len(box_2d) != 4:
+        return False
+    ymin, xmin, ymax, xmax = box_2d
+    pad_y = max(8, int((ymax - ymin) * 0.04))
+    pad_x = max(8, int((xmax - xmin) * 0.04))
+    w, h = img.size
+    left = max(0, int(((xmin - pad_x) / 1000.0) * w))
+    top = max(0, int(((ymin - pad_y) / 1000.0) * h))
+    right = min(w, int(((xmax + pad_x) / 1000.0) * w))
+    bottom = min(h, int(((ymax + pad_y) / 1000.0) * h))
+    if right - left < 30 or bottom - top < 30:
+        return False
+    crop = img.crop((left, top, right, bottom)).convert("RGB")
+    crop.thumbnail((640, 640))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    crop.save(out_path, format="JPEG", quality=84, optimize=True)
+    return True
 
 
 def resolve_illustration_url(category: str) -> str | None:
@@ -360,7 +451,7 @@ def main():
         succeeded_from_web = False
 
         for url_idx, url in enumerate(candidate_urls, start=1):
-            digest, summary = fetch_page_text(url)
+            digest, summary, cand_imgs = fetch_page_data(url)
             if digest.startswith("err:"):
                 print(f"[{store}] Zdroj #{url_idx} ({url}) selhal: {digest[4:]}")
                 continue
@@ -414,6 +505,56 @@ def main():
                     existing_offers = upsert_offer(existing_offers, offer_obj)
                     added_or_updated += 1
                     extracted_count += 1
+
+                # Záložní obrázkový fallback jen když z textu vzešlo 0 položek
+                if extracted_count == 0 and cand_imgs:
+                    img_used = 0
+                    for img_url in cand_imgs:
+                        if img_used >= MAX_FALLBACK_IMAGES_PER_STORE:
+                            break
+                        try:
+                            ir = requests.get(img_url, headers=HEADERS, timeout=25)
+                            ir.raise_for_status()
+                            pil_img = Image.open(io.BytesIO(ir.content))
+                            if pil_img.width < 250 or pil_img.height < 250:
+                                continue
+                            img_used += 1
+                            buf = io.BytesIO()
+                            pil_img.convert("RGB").save(buf, format="JPEG", quality=86)
+                            img_items = extract_offers_from_image(store, buf.getvalue(), img_used)
+                            for item in img_items[:MAX_OFFERS_PER_CALL]:
+                                name = (item.get("name") or "").strip()
+                                try:
+                                    price = float(item.get("price") or 0)
+                                except (TypeError, ValueError):
+                                    price = 0.0
+                                if not name or price <= 0:
+                                    continue
+                                brand = (item.get("brand") or "").strip() or None
+                                unit_label = (item.get("unit_label") or "1 ks").strip()
+                                category = (item.get("category") or "trvanlivé").strip()
+                                offer_id = build_offer_id(store, name, unit_label)
+                                img_rel = f"assets/offers/{offer_id}.jpg"
+                                cropped = crop_offer_image(pil_img, item.get("box_2d"), ROOT / img_rel)
+                                final_img = f"./{img_rel}" if cropped else resolve_illustration_url(category)
+                                offer_obj = {
+                                    "id": offer_id,
+                                    "store": store,
+                                    "name": name,
+                                    "brand": brand,
+                                    "price": price,
+                                    "unit_label": unit_label,
+                                    "category": category,
+                                    "valid_to": item.get("valid_to"),
+                                    "image_url": final_img,
+                                    "source": "gemini-image-fallback",
+                                    "updated_at": now_iso,
+                                }
+                                existing_offers = upsert_offer(existing_offers, offer_obj)
+                                added_or_updated += 1
+                                extracted_count += 1
+                        except Exception as iexc:
+                            print(f"[{store}] Záložní obrázek selhal: {iexc}")
 
                 print(f"[{store}] {eval_summary['reason']} | položek: {extracted_count}")
                 if extracted_count > 0:
