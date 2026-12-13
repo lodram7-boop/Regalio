@@ -274,3 +274,61 @@ def main():
                     ir = requests.get(img_url, headers=HEADERS, timeout=30)
                     ir.raise_for_status()
                     pil_img = Image.open(io.BytesIO)
+                                        if pil_img.width < 250 or pil_img.height < 250:
+                        continue
+                    buf = io.BytesIO()
+                    pil_img.convert("RGB").save(buf, format="JPEG", quality=88)
+                    items = extract_offers_and_boxes(store, buf.getvalue(), idx)
+                    for item in items:
+                        name = (item.get("name") or "").strip()
+                        price = float(item.get("price") or 0)
+                        if not name or price <= 0:
+                            continue
+                        slug = re.sub(r"[^a-z0-9]+", "-", f"{store}-{name}".lower()).strip("-")[:48]
+                        offer_id = f"auto-{slug}"
+                        img_rel = f"assets/offers/{offer_id}.jpg"
+                        cropped = crop_offer_image(pil_img, item.get("box_2d") or [], ROOT / img_rel)
+                        offer_obj = {
+                            "id": offer_id,
+                            "store": store,
+                            "name": name,
+                            "price": price,
+                            "unit_label": item.get("unit_label") or "1 ks",
+                            "category": item.get("category") or "trvanlivé",
+                            "valid_to": item.get("valid_to"),
+                            "image_url": f"./{img_rel}" if cropped else None,
+                            "source": "gemini-auto",
+                            "updated_at": now_iso,
+                        }
+                        existing_offers = [o for o in existing_offers if o.get("id") != offer_id]
+                        existing_offers.append(offer_obj)
+                        added_or_updated += 1
+                except Exception as exc:
+                    print(f"[{store}] Chyba obrázku {idx}: {exc}")
+
+        state["stores"][store] = {
+            "last_checked": now_iso,
+            "last_hash": digest,
+            "last_eval": eval_res,
+        }
+        print(f"[{store}] {eval_res.get('reason')}")
+        time.sleep(0.5)
+
+    state["last_run"] = now_iso
+    state["last_sync_count"] = added_or_updated
+    save_json(STATE_FILE, state)
+
+    room_row["offers"] = existing_offers
+    room_row["flyer_sync_status"] = {
+        "last_run": now_iso,
+        "updated_offers": added_or_updated,
+        "stores": state["stores"],
+    }
+    room_row["updated_at"] = now_iso
+    supabase_upsert_room(room_row)
+
+    print(f"Hotovo. Zkontrolováno obchodů: {len(sources)}, upraveno/přidáno položek: {added_or_updated}")
+
+
+if __name__ == "__main__":
+    main()
