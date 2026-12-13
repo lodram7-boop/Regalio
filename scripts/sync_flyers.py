@@ -273,4 +273,4 @@ def main():
                 try:
                     ir = requests.get(img_url, headers=HEADERS, timeout=30)
                     ir.raise_for_status()
-                    pil_img = Image.open(io.BytesIO
+                    pil_img = Image.open(io.BytesIO)
