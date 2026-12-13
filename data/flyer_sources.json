@@ -3,38 +3,44 @@
     {
       "store": "Lidl",
       "page_url": "https://www.kupi.cz/letaky/lidl",
-      "flyer_images": [],
-      "expected_cycle_days": 7
+      "fallback_urls": [
+        "https://www.lidl.cz/c/akcni-letaky/s10008548"
+      ]
     },
     {
       "store": "Kaufland",
       "page_url": "https://www.kupi.cz/letaky/kaufland",
-      "flyer_images": [],
-      "expected_cycle_days": 7
+      "fallback_urls": [
+        "https://www.kaufland.cz/aktualni-nabidka/prehled.html"
+      ]
     },
     {
       "store": "Penny",
       "page_url": "https://www.kupi.cz/letaky/penny-market",
-      "flyer_images": [],
-      "expected_cycle_days": 7
+      "fallback_urls": [
+        "https://www.penny.cz/letak"
+      ]
     },
     {
       "store": "Albert",
-      "page_url": "https://www.albert.cz/aktualni-letaky",
-      "flyer_images": [],
-      "expected_cycle_days": 7
+      "page_url": "https://www.albert.cz/akcni-letaky",
+      "fallback_urls": [
+        "https://www.kupi.cz/letaky/albert"
+      ]
     },
     {
       "store": "Billa",
       "page_url": "https://www.kupi.cz/letaky/billa",
-      "flyer_images": [],
-      "expected_cycle_days": 7
+      "fallback_urls": [
+        "https://www.billa.cz/akcni-letak"
+      ]
     },
     {
       "store": "Tesco",
       "page_url": "https://www.kupi.cz/letaky/tesco",
-      "flyer_images": [],
-      "expected_cycle_days": 7
+      "fallback_urls": [
+        "https://itesco.cz/akcni-nabidky/"
+      ]
     }
   ]
 }
