@@ -1,0 +1,43 @@
+name: Sync Regalio Flyers (Smart Check)
+
+on:
+  schedule:
+    # Běží každé 2 hodiny od 06:00 do 20:00 SEČ (05:00 - 19:00 UTC)
+    - cron: "15 5,7,9,11,13,15,17,19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-flyers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install pillow requests
+
+      - name: Run flyer monitor & Gemini extractor
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          REGALIO_ROOM_ID: regalio-rodina
+        run: python scripts/sync_flyers.py
+
+      - name: Commit cropped offer photos and state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: sync flyers, cropped offers and state"
+            git push
+          fi
