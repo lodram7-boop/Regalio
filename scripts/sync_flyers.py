@@ -180,8 +180,13 @@ def crop_offer_image(img: Image.Image, box_2d: list[int], out_path: Path) -> boo
     return True
 
 
+def supabase_ready() -> bool:
+    return bool(SUPABASE_URL and SUPABASE_KEY and SUPABASE_URL.startswith(("http://", "https://")))
+
+
 def supabase_get_room() -> dict | None:
-    if not SUPABASE_URL or not SUPABASE_KEY:
+    if not supabase_ready():
+        print("[Supabase] Přeskočeno čtení: chybí nebo je neplatné SUPABASE_URL / SUPABASE_KEY")
         return None
     headers = {
         "apikey": SUPABASE_KEY,
@@ -199,7 +204,8 @@ def supabase_get_room() -> dict | None:
 
 
 def supabase_upsert_room(room_payload: dict):
-    if not SUPABASE_URL or not SUPABASE_KEY:
+    if not supabase_ready():
+        print("[Supabase] Přeskočen zápis: chybí nebo je neplatné SUPABASE_URL / SUPABASE_KEY")
         return
     headers = {
         "apikey": SUPABASE_KEY,
@@ -273,7 +279,7 @@ def main():
                 try:
                     ir = requests.get(img_url, headers=HEADERS, timeout=30)
                     ir.raise_for_status()
-                    pil_img = Image.open(io.BytesIO)
+                    pil_img = Image.open(io.BytesIO(ir.content))
                     if pil_img.width < 250 or pil_img.height < 250:
                         continue
                     buf = io.BytesIO()
