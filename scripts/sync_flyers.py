@@ -1,20 +1,17 @@
-import base64
 import hashlib
-import io
 import json
 import os
 import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
 
 import requests
-from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES_FILE = ROOT / "data" / "flyer_sources.json"
 STATE_FILE = ROOT / "data" / "flyer_state.json"
+PLACEHOLDER_DIR = ROOT / "assets" / "placeholders"
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
@@ -22,8 +19,8 @@ SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "").strip()
 ROOM_CODE = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
 
 GEMINI_MODEL = "gemini-4-hydrogen"
-MAX_IMAGES_PER_STORE = 12
-MAX_RUNTIME_SECONDS = 240
+MAX_OFFERS_PER_STORE = 25
+PAUSE_BETWEEN_STORES = 6.0
 
 HEADERS = {
     "User-Agent": (
@@ -31,7 +28,20 @@ HEADERS = {
         "AppleWebKit/537.36 (KHTML, like Gecko) "
         "Chrome/131.0.0.0 Safari/537.36"
     ),
-    "Accept-Language": "cs-CZ,cs;q=0.9,en;q=0.8",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "cs-CZ,cs;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Referer": "https://www.kupi.cz/",
+    "Connection": "keep-alive",
+}
+
+CATEGORY_PLACEHOLDERS = {
+    "mléčné": "mleko.jpg",
+    "maso": "maso.jpg",
+    "pečivo": "pecivo.jpg",
+    "ovoce-zelenina": "ovoce-zelenina.jpg",
+    "trvanlivé": "trvanlive.jpg",
+    "nápoje": "napoje.jpg",
+    "drogerie": "drogerie.jpg",
 }
 
 
@@ -66,7 +76,7 @@ def call_gemini(parts: list, response_schema: dict | None = None):
     }
 
     last_exc = None
-    for attempt in range(3):
+    for attempt in range(4):
         try:
             resp = requests.post(url, json=payload, timeout=90)
             if resp.status_code in (429, 500, 502, 503, 504):
@@ -90,237 +100,107 @@ def call_gemini(parts: list, response_schema: dict | None = None):
             return json.loads(text)
         except Exception as exc:
             last_exc = exc
-            if attempt < 2:
-                time.sleep(2 ** (attempt + 1))
+            if attempt < 3:
+                time.sleep(5 * (attempt + 1))
             else:
                 raise last_exc
 
 
-def _pick_largest_from_srcset(srcset_val: str) -> str | None:
-    best_url = None
-    best_score = -1
-    for part in srcset_val.split(","):
-        tokens = part.strip().split()
-        if not tokens:
-            continue
-        candidate_url = tokens[0].strip()
-        score = 0
-        if len(tokens) > 1:
-            desc = tokens[1].lower()
-            if desc.endswith("w"):
-                try:
-                    score = int(desc[:-1])
-                except ValueError:
-                    score = 0
-            elif desc.endswith("x"):
-                try:
-                    score = int(float(desc[:-1]) * 1000)
-                except ValueError:
-                    score = 0
-        if score >= best_score:
-            best_score = score
-            best_url = candidate_url
-    return best_url
-
-
-def extract_images_from_html(html: str, base_url: str, limit: int = 40) -> list[str]:
-    imgs: list[str] = []
-
-    def _add(raw_url: str | None):
-        if not raw_url or len(imgs) >= limit:
-            return
-        full = urljoin(base_url, raw_url.strip())
-        low = full.lower()
-        if not full.startswith(("http://", "https://")):
-            return
-        if any(
-            skip in low
-            for skip in ("logo", "icon", "sprite", "avatar", ".svg", "favicon", "badge")
-        ):
-            return
-        if full not in imgs:
-            imgs.append(full)
-
-    attr_matches = re.findall(
-        r'(?:src|data-src|data-lazy-src|data-original|data-full|data-image|content)=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']',
-        html,
-        flags=re.I,
-    )
-    for raw in attr_matches:
-        _add(raw)
-
-    srcset_matches = re.findall(
-        r'(?:srcset|data-srcset)=["\']([^"\']+)["\']',
-        html,
-        flags=re.I,
-    )
-    for srcset in srcset_matches:
-        picked = _pick_largest_from_srcset(srcset)
-        if picked and re.search(r"\.(?:jpg|jpeg|png|webp)(?:\?|$|#)", picked, flags=re.I):
-            _add(picked)
-
-    return imgs[:limit]
-
-
-def extract_flyer_links_from_html(html: str, base_url: str, limit: int = 6) -> list[str]:
-    base_host = urlparse(base_url).netloc.lower()
-    hrefs = re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.I)
-    links: list[str] = []
-    for href in hrefs:
-        if href.startswith("#") or href.startswith("javascript:") or href.startswith("mailto:"):
-            continue
-        full = urljoin(base_url, href)
-        parsed = urlparse(full)
-        if parsed.scheme not in ("http", "https"):
-            continue
-        if base_host and base_host not in parsed.netloc.lower():
-            continue
-        path_low = parsed.path.lower()
-        if any(
-            k in path_low
-            for k in ("letak", "katalog", "akcni", "nabidka", "brozura", "flyer", "strana", "page")
-        ):
-            if full.rstrip("/") != base_url.rstrip("/") and full not in links:
-                links.append(full)
-        if len(links) >= limit:
-            break
-    return links
-
-
-def fetch_page_data(url: str) -> tuple[str, str, list[str], list[str]]:
+def fetch_page_text_slowly(url: str) -> tuple[str, str]:
     if not url:
-        return "", "", [], []
-    try:
-        r = requests.get(url, headers=HEADERS, timeout=25)
-        r.raise_for_status()
-        html = r.text
-        digest = hashlib.sha256(html.encode("utf-8", errors="ignore")).hexdigest()[:16]
-        clean = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", html, flags=re.S | re.I)
-        clean = re.sub(r"<[^>]+>", " ", clean)
-        clean = re.sub(r"\s+", " ", clean).strip()[:8000]
-
-        candidate_imgs = extract_images_from_html(html, url, limit=40)
-        flyer_links = extract_flyer_links_from_html(html, url, limit=6)
-
-        summary = (
-            f"URL: {url}\n"
-            f"TEXT_SNIPPET: {clean}\n"
-            f"FLYER_LINKS: {flyer_links}\n"
-            f"CANDIDATE_IMAGES: {candidate_imgs[:20]}"
-        )
-        return digest, summary, candidate_imgs, flyer_links
-    except Exception as exc:
-        return f"err:{exc}", f"URL: {url}\nFETCH_ERROR: {exc}", [], []
-
-
-def collect_images_from_flyer_links(flyer_links: list[str], fallback_imgs: list[str]) -> list[str]:
-    collected: list[str] = []
-    for link in flyer_links[:5]:
+        return "", ""
+    last_exc = None
+    for attempt in range(3):
         try:
-            r = requests.get(link, headers=HEADERS, timeout=25)
+            r = requests.get(url, headers=HEADERS, timeout=30)
+            if r.status_code in (403, 429, 500, 502, 503, 504):
+                raise requests.HTTPError(
+                    f"{r.status_code} for url: {url}",
+                    response=r,
+                )
             r.raise_for_status()
-            imgs = extract_images_from_html(r.text, link, limit=25)
-            for img in imgs:
-                if img not in collected:
-                    collected.append(img)
-                if len(collected) >= 30:
-                    return collected
+            html = r.text
+            digest = hashlib.sha256(html.encode("utf-8", errors="ignore")).hexdigest()[:16]
+            clean = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", html, flags=re.S | re.I)
+            clean = re.sub(r"<[^>]+>", " ", clean)
+            clean = re.sub(r"\s+", " ", clean).strip()
+            # Vezmeme úsek dál od začátku stránky, kde bývá víc samotných akcí než jen menu
+            snippet = clean[1500:22000] if len(clean) > 3000 else clean[:20000]
+            return digest, f"URL: {url}\nTEXT_SNIPPET: {snippet}"
         except Exception as exc:
-            print(f"  [Detail letáku] Nelze načíst {link}: {exc}")
-    for img in fallback_imgs:
-        if img not in collected:
-            collected.append(img)
-        if len(collected) >= 30:
-            break
-    return collected
+            last_exc = exc
+            if attempt < 2:
+                time.sleep(6 * (attempt + 1))
+            else:
+                return f"err:{last_exc}", f"URL: {url}\nFETCH_ERROR: {last_exc}"
 
 
-def evaluate_flyer_status(store: str, prev_state: dict, page_summary: str, now_iso: str) -> dict:
+def evaluate_and_extract_from_text(
+    store: str,
+    prev_state: dict,
+    page_summary: str,
+    now_iso: str,
+    max_items: int = MAX_OFFERS_PER_STORE,
+) -> dict:
     prompt = (
-        f"Jsi analytik akčních letáků pro obchod {store}. Aktuální čas (UTC): {now_iso}.\n"
+        f"Jsi analytik akčních letáků a slev pro obchod {store}. Aktuální čas (UTC): {now_iso}.\n"
         f"Předchozí stav: {json.dumps(prev_state, ensure_ascii=False)}\n"
-        f"Data ze stránky obchodu: {page_summary}\n\n"
-        "Posuď:\n"
-        "1) new_flyer_detected: true, pokud se na stránce objevil nový akční leták nebo nové období platnosti oproti předchozímu stavu.\n"
-        "2) estimated_next_flyer_date: odhadované datum dalšího nového letáku (YYYY-MM-DD) podle platnosti aktuálního letáku, nebo null.\n"
-        f"3) selected_flyer_images: vyber z dostupných obrázků nejvýše {MAX_IMAGES_PER_STORE} URL obrázků, "
-        "které nejpravděpodobněji představují stránky samotného letáku (upřednostni větší obrázky stránek letáku před malými obálkami).\n"
-        "4) reason: stručné české shrnutí stavu."
+        f"Text ze stránky: {page_summary}\n\n"
+        "Proveď dva kroky:\n"
+        "1) Vyhodnoť stav letáků/slev: new_flyer_detected (true/false), estimated_next_flyer_date (YYYY-MM-DD nebo null), "
+        "reason (stručné české shrnutí).\n"
+        f"2) Z textu vytáhni nejvýše {max_items} konkrétních akčních produktů s cenou (pokud jsou v textu uvedeny). "
+        "Pro každý produkt uveď:\n"
+        "   - name: název produktu (bez zbytečného opakování obchodu, pokud není součástí názvu)\n"
+        "   - brand: značka produktu (např. 'Madeta', 'Müller', 'Pilsner Urquell'), nebo null pokud nejde určit\n"
+        "   - price: akční cena jako číslo v Kč\n"
+        "   - unit_label: balení/jednotka (např. '250 g', '1 kg', '1 l', '1 ks')\n"
+        "   - category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
+        "   - valid_to: datum konce platnosti (YYYY-MM-DD) pokud je uvedeno, jinak null"
     )
     schema = {
         "type": "OBJECT",
         "properties": {
             "new_flyer_detected": {"type": "BOOLEAN"},
             "estimated_next_flyer_date": {"type": "STRING", "nullable": True},
-            "selected_flyer_images": {
-                "type": "ARRAY",
-                "items": {"type": "STRING"},
-            },
             "reason": {"type": "STRING"},
+            "offers": {
+                "type": "ARRAY",
+                "items": {
+                    "type": "OBJECT",
+                    "properties": {
+                        "name": {"type": "STRING"},
+                        "brand": {"type": "STRING", "nullable": True},
+                        "price": {"type": "NUMBER"},
+                        "unit_label": {"type": "STRING"},
+                        "category": {"type": "STRING"},
+                        "valid_to": {"type": "STRING", "nullable": True},
+                    },
+                    "required": ["name", "price"],
+                },
+            },
         },
-        "required": ["new_flyer_detected", "selected_flyer_images", "reason"],
+        "required": ["new_flyer_detected", "reason", "offers"],
     }
     return call_gemini([{"text": prompt}], schema)
 
 
-def extract_offers_and_boxes(store: str, image_bytes: bytes, page_index: int) -> list[dict]:
-    b64 = base64.b64encode(image_bytes).decode("ascii")
-    prompt = (
-        f"Toto je obrázek/strana {page_index} akční nabídky obchodu {store}. "
-        "Vytáhni všechny zřetelné akční produkty s cenou. "
-        "Pro každý produkt vrať:\n"
-        "- name: název produktu včetně gramáže/objemu (např. 'Jihočeské máslo 250 g')\n"
-        "- price: akční cena jako číslo v Kč\n"
-        "- unit_label: velikost balení nebo jednotka (např. '250 g', '1 kg', '1 l', '30 ks')\n"
-        "- category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
-        "- valid_to: datum konce platnosti (YYYY-MM-DD) pokud je na obrázku uvedeno, jinak null\n"
-        "- box_2d: [ymin, xmin, ymax, xmax] na stupnici 0..1000 ohraničující samotnou fotku produktu."
-    )
-    schema = {
-        "type": "ARRAY",
-        "items": {
-            "type": "OBJECT",
-            "properties": {
-                "name": {"type": "STRING"},
-                "price": {"type": "NUMBER"},
-                "unit_label": {"type": "STRING"},
-                "category": {"type": "STRING"},
-                "valid_to": {"type": "STRING", "nullable": True},
-                "box_2d": {
-                    "type": "ARRAY",
-                    "items": {"type": "INTEGER"},
-                },
-            },
-            "required": ["name", "price", "box_2d"],
-        },
-    }
-    return call_gemini(
-        [
-            {"text": prompt},
-            {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
-        ],
-        schema,
-    )
+def resolve_illustration_url(category: str) -> str | None:
+    filename = CATEGORY_PLACEHOLDERS.get((category or "").strip().lower(), "trvanlive.jpg")
+    candidate_path = PLACEHOLDER_DIR / filename
+    if candidate_path.exists():
+        return f"./assets/placeholders/{filename}"
+    default_path = PLACEHOLDER_DIR / "default.jpg"
+    if default_path.exists():
+        return "./assets/placeholders/default.jpg"
+    return None
 
 
-def crop_offer_image(img: Image.Image, box_2d: list[int], out_path: Path) -> bool:
-    if not box_2d or len(box_2d) != 4:
-        return False
-    ymin, xmin, ymax, xmax = box_2d
-    pad_y = max(8, int((ymax - ymin) * 0.04))
-    pad_x = max(8, int((xmax - xmin) * 0.04))
-    w, h = img.size
-    left = max(0, int(((xmin - pad_x) / 1000.0) * w))
-    top = max(0, int(((ymin - pad_y) / 1000.0) * h))
-    right = min(w, int(((xmax + pad_x) / 1000.0) * w))
-    bottom = min(h, int(((ymax + pad_y) / 1000.0) * h))
-    if right - left < 30 or bottom - top < 30:
-        return False
-    crop = img.crop((left, top, right, bottom)).convert("RGB")
-    crop.thumbnail((640, 640))
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    crop.save(out_path, format="JPEG", quality=84, optimize=True)
-    return True
+def build_offer_id(store: str, name: str, unit_label: str) -> str:
+    key_raw = f"{store.lower().strip()}|{name.lower().strip()}|{unit_label.lower().strip()}"
+    digest = hashlib.sha1(key_raw.encode("utf-8")).hexdigest()[:8]
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{store}-{name}".lower()).strip("-")[:36]
+    return f"auto-{slug}-{digest}"
 
 
 def supabase_ready() -> bool:
@@ -370,15 +250,7 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
     r.raise_for_status()
 
 
-def build_offer_id(store: str, name: str, unit_label: str) -> str:
-    key_raw = f"{store.lower().strip()}|{name.lower().strip()}|{unit_label.lower().strip()}"
-    digest = hashlib.sha1(key_raw.encode("utf-8")).hexdigest()[:8]
-    slug = re.sub(r"[^a-z0-9]+", "-", f"{store}-{name}".lower()).strip("-")[:36]
-    return f"auto-{slug}-{digest}"
-
-
 def main():
-    started_at = time.monotonic()
     now_iso = datetime.now(timezone.utc).isoformat()
     today_day = now_iso[:10]
     sources = load_json(SOURCES_FILE, {"sources": []}).get("sources", [])
@@ -398,10 +270,9 @@ def main():
 
     added_or_updated = 0
 
-    for src in sources:
-        if time.monotonic() - started_at > MAX_RUNTIME_SECONDS:
-            print("[Stop] Dosažen bezpečný časový limit běhu, ukládám průběžný stav.")
-            break
+    for idx_store, src in enumerate(sources):
+        if idx_store > 0:
+            time.sleep(PAUSE_BETWEEN_STORES)
 
         store = src.get("store", "Obchod")
         page_url = src.get("page_url", "")
@@ -409,105 +280,70 @@ def main():
         prev_hash = prev_store_state.get("last_hash")
         last_checked_day = (prev_store_state.get("last_checked") or "")[:10]
 
-        digest, summary, page_imgs, flyer_links = fetch_page_data(page_url)
-        detail_imgs = collect_images_from_flyer_links(flyer_links, page_imgs)
-        enriched_summary = f"{summary}\nDETAIL_FLYER_IMAGES: {detail_imgs[:25]}"
-
+        digest, summary = fetch_page_text_slowly(page_url)
         page_changed = bool(digest) and not digest.startswith("err:") and digest != prev_hash
 
-        eval_res = prev_store_state.get("last_eval") or {
+        eval_summary = {
             "new_flyer_detected": False,
-            "estimated_next_flyer_date": None,
-            "selected_flyer_images": [],
-            "reason": "Čeká na první vyhodnocení",
+            "estimated_next_flyer_date": prev_store_state.get("last_eval", {}).get("estimated_next_flyer_date"),
+            "reason": prev_store_state.get("last_eval", {}).get("reason") or "Čeká na vyhodnocení",
         }
 
-        if GEMINI_API_KEY and (page_changed or last_checked_day != today_day):
+        if GEMINI_API_KEY and not digest.startswith("err:") and (page_changed or last_checked_day != today_day):
             try:
-                eval_res = evaluate_flyer_status(store, prev_store_state, enriched_summary, now_iso)
-            except Exception as exc:
-                eval_res = {
-                    **eval_res,
-                    "new_flyer_detected": False,
-                    "reason": f"Chyba vyhodnocení: {exc}",
+                res = evaluate_and_extract_from_text(store, prev_store_state, summary, now_iso)
+                eval_summary = {
+                    "new_flyer_detected": bool(res.get("new_flyer_detected")),
+                    "estimated_next_flyer_date": res.get("estimated_next_flyer_date"),
+                    "reason": res.get("reason") or "Vyhodnoceno",
                 }
-        else:
-            eval_res = {
-                **eval_res,
-                "new_flyer_detected": False,
-                "reason": "Stránka beze změny od poslední kontroly",
-            }
-
-        manual_imgs = list(src.get("flyer_images") or [])
-        gemini_imgs = list(eval_res.get("selected_flyer_images") or [])
-        merged_auto: list[str] = []
-        for u in gemini_imgs + detail_imgs:
-            if u not in merged_auto:
-                merged_auto.append(u)
-            if len(merged_auto) >= MAX_IMAGES_PER_STORE:
-                break
-
-        target_images = manual_imgs if manual_imgs else merged_auto
-
-        print(
-            f"[{store}] odkazů na letáky: {len(flyer_links)}, "
-            f"kandidátů obrázků: {len(detail_imgs)}, vybráno: {len(target_images)}"
-        )
-
-        should_extract = bool(eval_res.get("new_flyer_detected")) or (
-            bool(manual_imgs) and page_changed
-        )
-
-        if should_extract and target_images and GEMINI_API_KEY:
-            for idx, img_url in enumerate(target_images[:MAX_IMAGES_PER_STORE], start=1):
-                if time.monotonic() - started_at > MAX_RUNTIME_SECONDS:
-                    print(f"[{store}] Časový limit dosažen u obrázku {idx}.")
-                    break
-                try:
-                    ir = requests.get(img_url, headers=HEADERS, timeout=30)
-                    ir.raise_for_status()
-                    pil_img = Image.open(io.BytesIO(ir.content))
-                    if pil_img.width < 250 or pil_img.height < 250:
-                        print(f"[{store}] obrázek {idx} přeskočen (malý rozměr {pil_img.size})")
-                        continue
-                    buf = io.BytesIO()
-                    pil_img.convert("RGB").save(buf, format="JPEG", quality=88)
-                    items = extract_offers_and_boxes(store, buf.getvalue(), idx)
-                    print(f"[{store}] obrázek {idx} ({pil_img.size}): extrahováno položek={len(items)}")
-                    for item in items:
-                        name = (item.get("name") or "").strip()
+                raw_offers = res.get("offers") or []
+                extracted_count = 0
+                for item in raw_offers[:MAX_OFFERS_PER_STORE]:
+                    name = (item.get("name") or "").strip()
+                    try:
                         price = float(item.get("price") or 0)
-                        if not name or price <= 0:
-                            continue
-                        unit_label = (item.get("unit_label") or "1 ks").strip()
-                        offer_id = build_offer_id(store, name, unit_label)
-                        img_rel = f"assets/offers/{offer_id}.jpg"
-                        cropped = crop_offer_image(pil_img, item.get("box_2d") or [], ROOT / img_rel)
-                        offer_obj = {
-                            "id": offer_id,
-                            "store": store,
-                            "name": name,
-                            "price": price,
-                            "unit_label": unit_label,
-                            "category": item.get("category") or "trvanlivé",
-                            "valid_to": item.get("valid_to"),
-                            "image_url": f"./{img_rel}" if cropped else None,
-                            "source": "gemini-auto",
-                            "updated_at": now_iso,
-                        }
-                        existing_offers = [o for o in existing_offers if o.get("id") != offer_id]
-                        existing_offers.append(offer_obj)
-                        added_or_updated += 1
-                except Exception as exc:
-                    print(f"[{store}] Chyba obrázku {idx}: {exc}")
+                    except (TypeError, ValueError):
+                        price = 0.0
+                    if not name or price <= 0:
+                        continue
+                    brand = (item.get("brand") or "").strip() or None
+                    unit_label = (item.get("unit_label") or "1 ks").strip()
+                    category = (item.get("category") or "trvanlivé").strip()
+                    offer_id = build_offer_id(store, name, unit_label)
+                    offer_obj = {
+                        "id": offer_id,
+                        "store": store,
+                        "name": name,
+                        "brand": brand,
+                        "price": price,
+                        "unit_label": unit_label,
+                        "category": category,
+                        "valid_to": item.get("valid_to"),
+                        "image_url": resolve_illustration_url(category),
+                        "source": "gemini-text",
+                        "updated_at": now_iso,
+                    }
+                    existing_offers = [o for o in existing_offers if o.get("id") != offer_id]
+                    existing_offers.append(offer_obj)
+                    added_or_updated += 1
+                    extracted_count += 1
+                print(f"[{store}] {eval_summary['reason']} | položek z textu: {extracted_count}")
+            except Exception as exc:
+                eval_summary["reason"] = f"Chyba zpracování: {exc}"
+                print(f"[{store}] {eval_summary['reason']}")
+        else:
+            if digest.startswith("err:"):
+                eval_summary["reason"] = f"Nepodařilo se načíst stránku ({digest[4:]})"
+            else:
+                eval_summary["reason"] = "Stránka beze změny od poslední kontroly"
+            print(f"[{store}] {eval_summary['reason']}")
 
         state["stores"][store] = {
             "last_checked": now_iso,
             "last_hash": digest,
-            "last_eval": eval_res,
+            "last_eval": eval_summary,
         }
-        print(f"[{store}] {eval_res.get('reason')}")
-        time.sleep(0.5)
 
     state["last_run"] = now_iso
     state["last_sync_count"] = added_or_updated
