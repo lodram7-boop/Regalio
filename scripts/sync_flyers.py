@@ -186,7 +186,11 @@ def supabase_ready() -> bool:
 
 def supabase_get_room_row() -> dict | None:
     if not supabase_ready():
-        print("[Supabase] Přeskočeno čtení: chybí nebo je neplatné SUPABASE_URL / SUPABASE_KEY")
+        print(
+            f"[Supabase] Přeskočeno čtení: SUPABASE_URL_len={len(SUPABASE_URL)}, "
+            f"starts_http={SUPABASE_URL.startswith(('http://', 'https://'))}, "
+            f"SUPABASE_KEY_len={len(SUPABASE_KEY)}"
+        )
         return None
     headers = {
         "apikey": SUPABASE_KEY,
@@ -198,6 +202,12 @@ def supabase_get_room_row() -> dict | None:
         headers=headers,
         timeout=20,
     )
+    if not r.ok:
+        print(
+            f"[Supabase] GET chyba: status={r.status_code}, "
+            f"key_prefix={SUPABASE_KEY[:8]}, key_len={len(SUPABASE_KEY)}, "
+            f"body={r.text[:300]}"
+        )
     r.raise_for_status()
     rows = r.json()
     return rows[0] if rows else None
@@ -225,6 +235,11 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
         json=body,
         timeout=25,
     )
+    if not r.ok:
+        print(
+            f"[Supabase] POST chyba: status={r.status_code}, "
+            f"body={r.text[:300]}"
+        )
     r.raise_for_status()
 
 
