@@ -19,8 +19,9 @@ SUPABASE_KEY = os.environ.get("SUPABASE_KEY", "").strip()
 ROOM_CODE = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
 
 GEMINI_MODEL = "gemini-4-hydrogen"
-MAX_OFFERS_PER_STORE = 25
-PAUSE_BETWEEN_STORES = 6.0
+MAX_STORES_PER_RUN = 2
+MAX_OFFERS_PER_CALL = 60
+PAUSE_BETWEEN_STORES = 3.0
 
 HEADERS = {
     "User-Agent": (
@@ -76,7 +77,7 @@ def call_gemini(parts: list, response_schema: dict | None = None):
     }
 
     last_exc = None
-    for attempt in range(4):
+    for attempt in range(2):
         try:
             resp = requests.post(url, json=payload, timeout=90)
             if resp.status_code in (429, 500, 502, 503, 504):
@@ -100,19 +101,19 @@ def call_gemini(parts: list, response_schema: dict | None = None):
             return json.loads(text)
         except Exception as exc:
             last_exc = exc
-            if attempt < 3:
-                time.sleep(5 * (attempt + 1))
+            if attempt < 1:
+                time.sleep(3 * (attempt + 1))
             else:
                 raise last_exc
 
 
-def fetch_page_text_slowly(url: str) -> tuple[str, str]:
+def fetch_page_text(url: str) -> tuple[str, str]:
     if not url:
         return "", ""
     last_exc = None
-    for attempt in range(3):
+    for attempt in range(2):
         try:
-            r = requests.get(url, headers=HEADERS, timeout=30)
+            r = requests.get(url, headers=HEADERS, timeout=25)
             if r.status_code in (403, 429, 500, 502, 503, 504):
                 raise requests.HTTPError(
                     f"{r.status_code} for url: {url}",
@@ -124,13 +125,12 @@ def fetch_page_text_slowly(url: str) -> tuple[str, str]:
             clean = re.sub(r"<script.*?>.*?</script>|<style.*?>.*?</style>", " ", html, flags=re.S | re.I)
             clean = re.sub(r"<[^>]+>", " ", clean)
             clean = re.sub(r"\s+", " ", clean).strip()
-            # Vezmeme úsek dál od začátku stránky, kde bývá víc samotných akcí než jen menu
-            snippet = clean[1500:22000] if len(clean) > 3000 else clean[:20000]
+            snippet = clean[1200:15200] if len(clean) > 3000 else clean[:14000]
             return digest, f"URL: {url}\nTEXT_SNIPPET: {snippet}"
         except Exception as exc:
             last_exc = exc
-            if attempt < 2:
-                time.sleep(6 * (attempt + 1))
+            if attempt < 1:
+                time.sleep(3 * (attempt + 1))
             else:
                 return f"err:{last_exc}", f"URL: {url}\nFETCH_ERROR: {last_exc}"
 
@@ -140,7 +140,7 @@ def evaluate_and_extract_from_text(
     prev_state: dict,
     page_summary: str,
     now_iso: str,
-    max_items: int = MAX_OFFERS_PER_STORE,
+    max_items: int = MAX_OFFERS_PER_CALL,
 ) -> dict:
     prompt = (
         f"Jsi analytik akčních letáků a slev pro obchod {store}. Aktuální čas (UTC): {now_iso}.\n"
@@ -149,10 +149,10 @@ def evaluate_and_extract_from_text(
         "Proveď dva kroky:\n"
         "1) Vyhodnoť stav letáků/slev: new_flyer_detected (true/false), estimated_next_flyer_date (YYYY-MM-DD nebo null), "
         "reason (stručné české shrnutí).\n"
-        f"2) Z textu vytáhni nejvýše {max_items} konkrétních akčních produktů s cenou (pokud jsou v textu uvedeny). "
-        "Pro každý produkt uveď:\n"
-        "   - name: název produktu (bez zbytečného opakování obchodu, pokud není součástí názvu)\n"
-        "   - brand: značka produktu (např. 'Madeta', 'Müller', 'Pilsner Urquell'), nebo null pokud nejde určit\n"
+        f"2) Vytáhni z textu co nejvíce konkrétních akčních produktů s cenou (nejvýše {max_items} položek), "
+        "aby šlo v obchodě snadno najít správný produkt. Pro každý produkt uveď:\n"
+        "   - name: konkrétní název produktu\n"
+        "   - brand: značka produktu (např. 'Madeta', 'Müller', 'Pilsner Urquell', 'Lidl'), nebo null pokud není jasná\n"
         "   - price: akční cena jako číslo v Kč\n"
         "   - unit_label: balení/jednotka (např. '250 g', '1 kg', '1 l', '1 ks')\n"
         "   - category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
@@ -268,9 +268,19 @@ def main():
         else []
     )
 
+    run_counter = int(state.get("run_counter", 0))
+    state["run_counter"] = run_counter + 1
+
+    if sources:
+        start_idx = (run_counter * MAX_STORES_PER_RUN) % len(sources)
+        ordered_sources = sources[start_idx:] + sources[:start_idx]
+        batch_sources = ordered_sources[:MAX_STORES_PER_RUN]
+    else:
+        batch_sources = []
+
     added_or_updated = 0
 
-    for idx_store, src in enumerate(sources):
+    for idx_store, src in enumerate(batch_sources):
         if idx_store > 0:
             time.sleep(PAUSE_BETWEEN_STORES)
 
@@ -280,13 +290,14 @@ def main():
         prev_hash = prev_store_state.get("last_hash")
         last_checked_day = (prev_store_state.get("last_checked") or "")[:10]
 
-        digest, summary = fetch_page_text_slowly(page_url)
+        digest, summary = fetch_page_text(page_url)
         page_changed = bool(digest) and not digest.startswith("err:") and digest != prev_hash
 
+        prev_eval = prev_store_state.get("last_eval") or {}
         eval_summary = {
             "new_flyer_detected": False,
-            "estimated_next_flyer_date": prev_store_state.get("last_eval", {}).get("estimated_next_flyer_date"),
-            "reason": prev_store_state.get("last_eval", {}).get("reason") or "Čeká na vyhodnocení",
+            "estimated_next_flyer_date": prev_eval.get("estimated_next_flyer_date"),
+            "reason": prev_eval.get("reason") or "Čeká na vyhodnocení",
         }
 
         if GEMINI_API_KEY and not digest.startswith("err:") and (page_changed or last_checked_day != today_day):
@@ -299,7 +310,7 @@ def main():
                 }
                 raw_offers = res.get("offers") or []
                 extracted_count = 0
-                for item in raw_offers[:MAX_OFFERS_PER_STORE]:
+                for item in raw_offers[:MAX_OFFERS_PER_CALL]:
                     name = (item.get("name") or "").strip()
                     try:
                         price = float(item.get("price") or 0)
@@ -359,7 +370,10 @@ def main():
 
     supabase_upsert_room_row(ROOM_CODE, room_payload, now_iso)
 
-    print(f"Hotovo. Zkontrolováno obchodů: {len(sources)}, upraveno/přidáno položek: {added_or_updated}")
+    print(
+        f"Hotovo. Zpracováno v této dávce: {len(batch_sources)}/{len(sources)}, "
+        f"upraveno/přidáno položek: {added_or_updated} (celkem v nabídce: {len(existing_offers)})"
+    )
 
 
 if __name__ == "__main__":
