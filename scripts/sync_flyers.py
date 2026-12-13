@@ -274,7 +274,7 @@ def main():
                     ir = requests.get(img_url, headers=HEADERS, timeout=30)
                     ir.raise_for_status()
                     pil_img = Image.open(io.BytesIO)
-                                        if pil_img.width < 250 or pil_img.height < 250:
+                    if pil_img.width < 250 or pil_img.height < 250:
                         continue
                     buf = io.BytesIO()
                     pil_img.convert("RGB").save(buf, format="JPEG", quality=88)
