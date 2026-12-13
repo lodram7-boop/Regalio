@@ -11,6 +11,7 @@ import requests
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES_FILE = ROOT / "data" / "flyer_sources.json"
 STATE_FILE = ROOT / "data" / "flyer_state.json"
+FALLBACK_OFFERS_FILE = ROOT / "data" / "fallback_offers.json"
 PLACEHOLDER_DIR = ROOT / "assets" / "placeholders"
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -203,6 +204,56 @@ def build_offer_id(store: str, name: str, unit_label: str) -> str:
     return f"auto-{slug}-{digest}"
 
 
+def upsert_offer(existing_offers: list[dict], offer_obj: dict) -> list[dict]:
+    filtered = [o for o in existing_offers if o.get("id") != offer_obj["id"]]
+    filtered.append(offer_obj)
+    return filtered
+
+
+def apply_third_level_fallback(
+    store: str,
+    existing_offers: list[dict],
+    fallback_catalog: dict,
+    now_iso: str,
+) -> tuple[list[dict], int, str]:
+    store_items = fallback_catalog.get(store)
+    if not isinstance(store_items, list) or not store_items:
+        return existing_offers, 0, "3. záložní úroveň: ponechána stávající data (bez záložního seznamu)"
+
+    count = 0
+    for item in store_items[:MAX_OFFERS_PER_CALL]:
+        name = (item.get("name") or "").strip()
+        try:
+            price = float(item.get("price") or 0)
+        except (TypeError, ValueError):
+            price = 0.0
+        if not name or price <= 0:
+            continue
+        brand = (item.get("brand") or "").strip() or None
+        unit_label = (item.get("unit_label") or "1 ks").strip()
+        category = (item.get("category") or "trvanlivé").strip()
+        offer_id = build_offer_id(store, name, unit_label)
+        offer_obj = {
+            "id": offer_id,
+            "store": store,
+            "name": name,
+            "brand": brand,
+            "price": price,
+            "unit_label": unit_label,
+            "category": category,
+            "valid_to": item.get("valid_to"),
+            "image_url": resolve_illustration_url(category),
+            "source": "fallback-json",
+            "updated_at": now_iso,
+        }
+        existing_offers = upsert_offer(existing_offers, offer_obj)
+        count += 1
+
+    if count > 0:
+        return existing_offers, count, f"3. záložní úroveň: načteno {count} položek z fallback_offers.json"
+    return existing_offers, 0, "3. záložní úroveň: ponechána stávající data"
+
+
 def supabase_ready() -> bool:
     return bool(SUPABASE_URL and SUPABASE_KEY and SUPABASE_URL.startswith(("http://", "https://")))
 
@@ -254,6 +305,7 @@ def main():
     now_iso = datetime.now(timezone.utc).isoformat()
     today_day = now_iso[:10]
     sources = load_json(SOURCES_FILE, {"sources": []}).get("sources", [])
+    fallback_catalog = load_json(FALLBACK_OFFERS_FILE, {})
     state = load_json(STATE_FILE, {"last_run": None, "stores": {}})
 
     existing_row = supabase_get_room_row()
@@ -285,31 +337,55 @@ def main():
             time.sleep(PAUSE_BETWEEN_STORES)
 
         store = src.get("store", "Obchod")
-        page_url = src.get("page_url", "")
+        candidate_urls: list[str] = []
+        if src.get("page_url"):
+            candidate_urls.append(src["page_url"])
+        for fu in src.get("fallback_urls") or []:
+            if fu and fu not in candidate_urls:
+                candidate_urls.append(fu)
+
         prev_store_state = state["stores"].get(store, {})
         prev_hash = prev_store_state.get("last_hash")
         last_checked_day = (prev_store_state.get("last_checked") or "")[:10]
-
-        digest, summary = fetch_page_text(page_url)
-        page_changed = bool(digest) and not digest.startswith("err:") and digest != prev_hash
-
         prev_eval = prev_store_state.get("last_eval") or {}
+
         eval_summary = {
             "new_flyer_detected": False,
             "estimated_next_flyer_date": prev_eval.get("estimated_next_flyer_date"),
             "reason": prev_eval.get("reason") or "Čeká na vyhodnocení",
         }
 
-        if GEMINI_API_KEY and not digest.startswith("err:") and (page_changed or last_checked_day != today_day):
+        chosen_digest = prev_hash
+        extracted_count = 0
+        succeeded_from_web = False
+
+        for url_idx, url in enumerate(candidate_urls, start=1):
+            digest, summary = fetch_page_text(url)
+            if digest.startswith("err:"):
+                print(f"[{store}] Zdroj #{url_idx} ({url}) selhal: {digest[4:]}")
+                continue
+
+            chosen_digest = digest
+            page_changed = bool(digest) and digest != prev_hash
+
+            if not GEMINI_API_KEY:
+                print(f"[{store}] Chybí GEMINI_API_KEY, přeskakuji extrakci.")
+                break
+
+            if not (page_changed or last_checked_day != today_day):
+                eval_summary["reason"] = f"Zdroj #{url_idx} beze změny od poslední kontroly"
+                print(f"[{store}] {eval_summary['reason']}")
+                succeeded_from_web = True
+                break
+
             try:
                 res = evaluate_and_extract_from_text(store, prev_store_state, summary, now_iso)
                 eval_summary = {
                     "new_flyer_detected": bool(res.get("new_flyer_detected")),
                     "estimated_next_flyer_date": res.get("estimated_next_flyer_date"),
-                    "reason": res.get("reason") or "Vyhodnoceno",
+                    "reason": f"[Zdroj #{url_idx}] {res.get('reason') or 'Vyhodnoceno'}",
                 }
                 raw_offers = res.get("offers") or []
-                extracted_count = 0
                 for item in raw_offers[:MAX_OFFERS_PER_CALL]:
                     name = (item.get("name") or "").strip()
                     try:
@@ -335,24 +411,31 @@ def main():
                         "source": "gemini-text",
                         "updated_at": now_iso,
                     }
-                    existing_offers = [o for o in existing_offers if o.get("id") != offer_id]
-                    existing_offers.append(offer_obj)
+                    existing_offers = upsert_offer(existing_offers, offer_obj)
                     added_or_updated += 1
                     extracted_count += 1
-                print(f"[{store}] {eval_summary['reason']} | položek z textu: {extracted_count}")
+
+                print(f"[{store}] {eval_summary['reason']} | položek: {extracted_count}")
+                if extracted_count > 0:
+                    succeeded_from_web = True
+                    break
+                else:
+                    print(f"[{store}] Zdroj #{url_idx} nevrátil žádné položky, zkouším další záložní zdroj.")
             except Exception as exc:
-                eval_summary["reason"] = f"Chyba zpracování: {exc}"
+                eval_summary["reason"] = f"[Zdroj #{url_idx}] Chyba zpracování: {exc}"
                 print(f"[{store}] {eval_summary['reason']}")
-        else:
-            if digest.startswith("err:"):
-                eval_summary["reason"] = f"Nepodařilo se načíst stránku ({digest[4:]})"
-            else:
-                eval_summary["reason"] = "Stránka beze změny od poslední kontroly"
-            print(f"[{store}] {eval_summary['reason']}")
+
+        if not succeeded_from_web:
+            existing_offers, fb_count, fb_reason = apply_third_level_fallback(
+                store, existing_offers, fallback_catalog, now_iso
+            )
+            added_or_updated += fb_count
+            eval_summary["reason"] = f"{eval_summary['reason']} | {fb_reason}"
+            print(f"[{store}] {fb_reason}")
 
         state["stores"][store] = {
             "last_checked": now_iso,
-            "last_hash": digest,
+            "last_hash": chosen_digest,
             "last_eval": eval_summary,
         }
 
