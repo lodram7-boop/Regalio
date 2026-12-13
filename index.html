@@ -4,12 +4,16 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#00B87C" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Regalio" />
-  <!-- Favicon & iOS App Icon podle brand manuálu (#121926 podklad + cenovka/regál #00B87C/#2ED591 + šipka #FF623E) -->
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23121926'/%3E%3Cg transform='translate(46,24) scale(1.32)'%3E%3Cpath d='M22 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V62 H12 C8.7 62 6 59.3 6 56 V22 L22 6 Z' fill='%2300B87C' stroke='%23121926' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M45 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V36 L45 26 Z' fill='%23FF623E'/%3E%3Crect x='11' y='28' width='31' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='40' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='52' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Ccircle cx='34' cy='18' r='4.5' fill='%23121926'/%3E%3C/g%3E%3C/svg%3E" />
-  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23121926'/%3E%3Cg transform='translate(46,24) scale(1.32)'%3E%3Cpath d='M22 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V62 H12 C8.7 62 6 59.3 6 56 V22 L22 6 Z' fill='%2300B87C' stroke='%23121926' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M45 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V36 L45 26 Z' fill='%23FF623E'/%3E%3Crect x='11' y='28' width='31' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='40' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='52' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Ccircle cx='34' cy='18' r='4.5' fill='%23121926'/%3E%3C/g%3E%3C/svg%3E" />
+  <meta name="application-name" content="Regalio" />
+  <meta name="msapplication-TileColor" content="#121926" />
+  <!-- Fallback SVG favicon & apple-touch-icon (upgraded dynamically to crisp PNG via canvas at runtime) -->
+  <link id="favicon-link" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23121926'/%3E%3Cg transform='translate(46,24) scale(1.32)'%3E%3Cpath d='M22 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V62 H12 C8.7 62 6 59.3 6 56 V22 L22 6 Z' fill='%2300B87C' stroke='%23121926' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M45 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V36 L45 26 Z' fill='%23FF623E'/%3E%3Crect x='11' y='28' width='31' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='40' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='52' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Ccircle cx='34' cy='18' r='4.5' fill='%23121926'/%3E%3C/g%3E%3C/svg%3E" />
+  <link id="apple-icon-link" rel="apple-touch-icon" sizes="180x180" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23121926'/%3E%3Cg transform='translate(46,24) scale(1.32)'%3E%3Cpath d='M22 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V62 H12 C8.7 62 6 59.3 6 56 V22 L22 6 Z' fill='%2300B87C' stroke='%23121926' stroke-width='5' stroke-linejoin='round'/%3E%3Cpath d='M45 6 H46 L62 22 V66 H66 L50 86 L34 66 H38 V36 L45 26 Z' fill='%23FF623E'/%3E%3Crect x='11' y='28' width='31' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='40' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Crect x='11' y='52' width='27' height='6' rx='2' fill='%232ED591'/%3E%3Ccircle cx='34' cy='18' r='4.5' fill='%23121926'/%3E%3C/g%3E%3C/svg%3E" />
+  <link id="pwa-manifest-link" rel="manifest" href="" />
   <title>Regalio – Smart Shelf &amp; Price Tracker</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -27,6 +31,10 @@
       --coral-dark: #E64825;
       --amber: #F59E0B;
       --ink: #121926;
+
+      /* Bezpečné horní odsazení pro Dynamic Island / stavový řádek v standalone režimu */
+      --safe-top: max(12px, env(safe-area-inset-top, 0px));
+      --safe-bottom: max(16px, env(safe-area-inset-bottom, 0px));
 
       --bg-page: #F6F8F7;
       --bg-surface: #FFFFFF;
@@ -71,7 +79,7 @@
       background-color: var(--bg-page);
       color: var(--text-main);
       line-height: 1.4;
-      padding-bottom: env(safe-area-inset-bottom, 20px);
+      padding-bottom: var(--safe-bottom);
     }
 
     .num { font-variant-numeric: tabular-nums; }
@@ -234,7 +242,7 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: calc(18px + env(safe-area-inset-top, 0px)) 14px calc(24px + env(safe-area-inset-bottom, 0px));
+      padding: calc(var(--safe-top) + 12px) 14px calc(var(--safe-bottom) + 14px);
     }
 
     .auth-gate-card {
@@ -295,7 +303,7 @@
     .top-header {
       background-color: var(--header-bg);
       border-bottom: 1.5px solid var(--border-strong);
-      padding-top: env(safe-area-inset-top, 0px);
+      padding-top: var(--safe-top);
       position: relative;
       z-index: 900;
     }
@@ -327,13 +335,6 @@
         flex-direction: row;
         align-items: center;
         gap: 14px;
-      }
-    }
-
-    @media (max-width: 640px) {
-      .mobile-header-top {
-        padding-left: 44px;
-        min-height: 38px;
       }
     }
 
@@ -636,7 +637,7 @@
     }
 
     /* =========================================================================
-       7. MODÁLNÍ OKNA, KOŠÍK & RESPONZIVNÍ MOBILNÍ PRŮVODCE (SPOTLIGHT TOUR)
+       7. MODÁLNÍ OKNA, KOŠÍK & OSTRÝ 4KROKOVÝ PRŮVODCE (SPOTLIGHT TOUR)
        ========================================================================= */
     .backdrop {
       position: fixed;
@@ -646,7 +647,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 12px;
+      padding: calc(var(--safe-top) + 4px) 12px calc(var(--safe-bottom) + 4px);
     }
 
     .drawer-backdrop {
@@ -665,6 +666,7 @@
       background-color: var(--bg-surface);
       color: var(--text-main);
       border-left: 1.5px solid var(--border-strong);
+      padding-top: env(safe-area-inset-top, 0px);
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -673,7 +675,7 @@
     .center-modal {
       width: 100%;
       max-width: 540px;
-      max-height: 92dvh;
+      max-height: 90dvh;
       background-color: var(--bg-surface);
       color: var(--text-main);
       border: 2px solid var(--border-strong);
@@ -706,11 +708,12 @@
       touch-action: none !important;
     }
 
-    .tour-shield {
+    /* Jediný čistý překryv + ostrý 1-vrstvý rámeček bez rozmazání a bez dvojité vrstvy */
+    .tour-backdrop {
       position: fixed;
       inset: 0;
       z-index: 9100;
-      background: rgba(18, 25, 38, 0.52);
+      background: rgba(18, 25, 38, 0.56);
     }
 
     .tour-ring {
@@ -718,8 +721,10 @@
       z-index: 9200;
       pointer-events: none;
       border-radius: 14px;
-      box-shadow: 0 0 0 3px #00B87C, 0 0 0 7px rgba(0, 184, 124, 0.35), 0 0 0 9999px rgba(18, 25, 38, 0.62);
-      transition: all 0.2s ease;
+      border: 3px solid #00B87C;
+      box-shadow: 0 0 0 2px #121926, 0 0 0 9999px rgba(18, 25, 38, 0.56);
+      filter: none !important;
+      transition: top 0.18s ease, left 0.18s ease, width 0.18s ease, height 0.18s ease;
     }
 
     .tour-card {
@@ -732,6 +737,7 @@
       border-radius: 20px;
       padding: 16px;
       box-shadow: 0 8px 0 #121926, 0 20px 44px rgba(0, 0, 0, 0.42);
+      filter: none !important;
     }
     html[data-theme="dark"] .tour-card {
       background-color: #1E293B;
@@ -753,7 +759,7 @@
 
     #toast-box {
       position: fixed;
-      bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+      bottom: var(--safe-bottom);
       left: 50%;
       transform: translateX(-50%);
       z-index: 10000;
@@ -781,12 +787,12 @@
       var ADMIN_PASS = 'borec1234';
       var ADMIN_NAME = 'Lukáš (Admin)';
 
-      var LS_STATE = 'regalio_app_state_v29';
-      var LS_SESSION = 'regalio_session_v29';
-      var LS_USERS = 'regalio_users_v29';
-      var LS_FEEDBACK = 'regalio_feedback_v29';
-      var LS_ROOM = 'regalio_room_v29';
-      var LS_TOUR_DONE = 'regalio_tour_seen_v29';
+      var LS_STATE = 'regalio_app_state_v30';
+      var LS_SESSION = 'regalio_session_v30';
+      var LS_USERS = 'regalio_users_v30';
+      var LS_FEEDBACK = 'regalio_feedback_v30';
+      var LS_ROOM = 'regalio_room_v30';
+      var LS_TOUR_DONE = 'regalio_tour_seen_v30';
 
       // Vektorový znak Regalio přesně podle brand manuálu (cenovka + 3 regály + oranžová šipka poklesu)
       function getRegalioLogoSVG(sizePx) {
@@ -805,6 +811,75 @@
             '<circle cx="34.5" cy="17.5" r="4.8" fill="#FFFFFF" stroke="#121926" stroke-width="3.6"/>' +
           '</svg>'
         );
+      }
+
+      // Vygeneruje ostrý 180x180 PNG obrázek přes canvas pro iOS Safari, Android a Windows PWA
+      function setupPwaIconsAndManifest() {
+        try {
+          var canvas = document.createElement('canvas');
+          canvas.width = 180;
+          canvas.height = 180;
+          var ctx = canvas.getContext('2d');
+          var pngDataUrl = '';
+          if (ctx) {
+            ctx.fillStyle = '#121926';
+            ctx.beginPath();
+            if (typeof ctx.roundRect === 'function') {
+              ctx.roundRect(0, 0, 180, 180, 42);
+            } else {
+              ctx.rect(0, 0, 180, 180);
+            }
+            ctx.fill();
+
+            var svgStr = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 90">' +
+              '<path d="M23 5 H46 L61 20 V64 H66 L50 85 L34 64 H39 V61 H14 C9.6 61 6 57.4 6 53 V22 L23 5 Z" fill="#00B87C"/>' +
+              '<path d="M44 5 H46 L61 20 V64 H66 L50 85 L34 64 H39 V37 L44 29 V5 Z" fill="#FF623E"/>' +
+              '<rect x="11" y="29" width="32" height="6.5" rx="2" fill="#2ED591"/>' +
+              '<rect x="11" y="40.5" width="27" height="6.5" rx="2" fill="#2ED591"/>' +
+              '<rect x="11" y="52" width="27" height="6.5" rx="2" fill="#2ED591"/>' +
+              '<path d="M23 5 H46 L61 20 V64 H66 L50 85 L34 64 H39 V61 H14 C9.6 61 6 57.4 6 53 V22 L23 5 Z" fill="none" stroke="#121926" stroke-width="5.2" stroke-linejoin="round"/>' +
+              '<circle cx="34.5" cy="17.5" r="4.8" fill="#FFFFFF" stroke="#121926" stroke-width="3.6"/>' +
+            '</svg>';
+            var img = new Image();
+            img.onload = function () {
+              try {
+                ctx.drawImage(img, 46, 22, 88, 136);
+                pngDataUrl = canvas.toDataURL('image/png');
+                var appleLink = document.getElementById('apple-icon-link');
+                var favLink = document.getElementById('favicon-link');
+                if (appleLink && pngDataUrl) {
+                  appleLink.setAttribute('href', pngDataUrl);
+                }
+                if (favLink && pngDataUrl) {
+                  favLink.setAttribute('type', 'image/png');
+                  favLink.setAttribute('href', pngDataUrl);
+                }
+                var manLink = document.getElementById('pwa-manifest-link');
+                if (manLink && pngDataUrl) {
+                  var manifestObj = {
+                    name: 'Regalio – Smart Shelf & Price Tracker',
+                    short_name: 'Regalio',
+                    start_url: '.',
+                    scope: '.',
+                    display: 'standalone',
+                    background_color: '#FFFFFF',
+                    theme_color: '#00B87C',
+                    icons: [
+                      {
+                        src: pngDataUrl,
+                        sizes: '180x180',
+                        type: 'image/png',
+                        purpose: 'any maskable'
+                      }
+                    ]
+                  };
+                  manLink.setAttribute('href', 'data:application/manifest+json;charset=utf-8,' + encodeURIComponent(JSON.stringify(manifestObj)));
+                }
+              } catch (eInner) {}
+            };
+            img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
+          }
+        } catch (eOuter) {}
       }
 
       var STORES = [
@@ -1983,7 +2058,7 @@
         return (
           '<header class="top-header">' +
             '<div class="container header-inner">' +
-              '<div class="mobile-header-top flex items-center justify-between gap-2 shrink-0">' +
+              '<div class="flex items-center justify-between gap-2 shrink-0">' +
                 '<button type="button" data-action="nav-catalog" style="background:transparent;border:0;padding:0;display:flex;align-items:center;gap:9px;cursor:pointer;text-align:left;min-width:0;">' +
                   '<span class="brand-header-badge">' + getRegalioLogoSVG(24) + '</span>' +
                   '<span style="color:#FFFFFF;font-size:21px;font-weight:900;letter-spacing:-0.02em;line-height:1.05;">Regalio</span>' +
@@ -2760,7 +2835,7 @@
       }
 
       // =======================================================================
-      // 10. RESPONZIVNÍ 4KROKOVÝ MOBILNÍ PRŮVODCE (SPOTLIGHT TOUR)
+      // 10. OSTRÝ 4KROKOVÝ PRŮVODCE (SPOTLIGHT TOUR) S SAFE-AREA POSUNEM
       // =======================================================================
       var TOUR_STEPS = [
         {
@@ -2804,29 +2879,29 @@
         var step = TOUR_STEPS[state.tourStep] || TOUR_STEPS[0];
         var target = document.querySelector(step.selector);
         var ringStyle = 'display:none;';
-        var cardPosStyle = 'bottom:calc(16px + env(safe-area-inset-bottom, 0px));left:16px;';
+        var cardPosStyle = 'bottom:var(--safe-bottom);left:16px;';
 
         if (target) {
           var r = target.getBoundingClientRect();
           var vw = window.innerWidth;
           var vh = window.innerHeight;
-          var pad = vw <= 640 ? 4 : 6;
-          var left = Math.max(8, r.left - pad);
-          var right = Math.min(vw - 8, r.right + pad);
-          var top = Math.max(8, r.top - pad);
-          var bottom = Math.min(vh - 8, r.bottom + pad);
+          var pad = 3;
+          var left = Math.max(6, r.left - pad);
+          var right = Math.min(vw - 6, r.right + pad);
+          var top = Math.max(6, r.top - pad);
+          var bottom = Math.min(vh - 6, r.bottom + pad);
           ringStyle = 'top:' + top + 'px;left:' + left + 'px;width:' + Math.max(24, right - left) + 'px;height:' + Math.max(24, bottom - top) + 'px;';
 
           var inUpperHalf = (top + bottom) / 2 < vh * 0.52;
           if (inUpperHalf) {
-            cardPosStyle = 'bottom:calc(16px + env(safe-area-inset-bottom, 0px));left:16px;';
+            cardPosStyle = 'bottom:var(--safe-bottom);left:16px;';
           } else {
-            cardPosStyle = 'top:calc(16px + env(safe-area-inset-top, 0px));left:16px;';
+            cardPosStyle = 'top:var(--safe-top);left:16px;';
           }
         }
 
         root.innerHTML =
-          '<div class="tour-shield"></div>' +
+          '<div class="tour-backdrop"></div>' +
           '<div class="tour-ring" style="' + ringStyle + '"></div>' +
           '<div class="tour-card" style="' + cardPosStyle + '">' +
             '<div class="flex items-center justify-between gap-2 mb-2">' +
@@ -3171,6 +3246,7 @@
       // =======================================================================
       // 12. SPUŠTĚNÍ APLIKACE
       // =======================================================================
+      setupPwaIconsAndManifest();
       seedBuiltinAdmin();
       render();
       if (state.session) {
