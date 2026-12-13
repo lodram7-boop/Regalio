@@ -7,7 +7,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import requests
 from PIL import Image
@@ -23,7 +23,12 @@ ROOM_CODE = os.environ.get("REGALIO_ROOM_ID", "regalio-rodina").strip()
 
 GEMINI_MODEL = "gemini-4-hydrogen"
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/131.0.0.0 Safari/537.36"
+    ),
+    "Accept-Language": "cs-CZ,cs;q=0.9,en;q=0.8",
 }
 
 
@@ -41,7 +46,10 @@ def save_json(path: Path, data):
 def call_gemini(parts: list, response_schema: dict | None = None):
     if not GEMINI_API_KEY:
         raise RuntimeError("Chybí GEMINI_API_KEY")
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{GEMINI_MODEL}:generateContent?key={GEMINI_API_KEY}"
+    )
     gen_config = {
         "temperature": 0.1,
         "responseMimeType": "application/json",
@@ -53,16 +61,82 @@ def call_gemini(parts: list, response_schema: dict | None = None):
         "contents": [{"parts": parts}],
         "generationConfig": gen_config,
     }
-    resp = requests.post(url, json=payload, timeout=90)
-    resp.raise_for_status()
-    data = resp.json()
-    text = data["candidates"][0]["content"]["parts"][0]["text"]
-    return json.loads(text)
+
+    last_exc = None
+    for attempt in range(3):
+        try:
+            resp = requests.post(url, json=payload, timeout=90)
+            if resp.status_code in (429, 500, 502, 503, 504):
+                raise requests.HTTPError(
+                    f"{resp.status_code} Server Error for url: {url}",
+                    response=resp,
+                )
+            resp.raise_for_status()
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            content_parts = (
+                ((candidates[0].get("content") or {}).get("parts")) or []
+                if candidates
+                else []
+            )
+            text = content_parts[0].get("text", "") if content_parts else ""
+            if not text.strip():
+                if response_schema and response_schema.get("type") == "ARRAY":
+                    return []
+                return {}
+            return json.loads(text)
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 2:
+                time.sleep(2 ** (attempt + 1))
+            else:
+                raise last_exc
 
 
-def fetch_page_data(url: str) -> tuple[str, str, list[str]]:
+def extract_images_from_html(html: str, base_url: str, limit: int = 12) -> list[str]:
+    raw_imgs = re.findall(
+        r'(?:src|data-src|data-lazy-src|data-original|content)=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']',
+        html,
+        flags=re.I,
+    )
+    imgs = []
+    for raw in raw_imgs:
+        full = urljoin(base_url, raw)
+        low = full.lower()
+        if any(skip in low for skip in ("logo", "icon", "sprite", "avatar", ".svg", "favicon")):
+            continue
+        if full not in imgs:
+            imgs.append(full)
+        if len(imgs) >= limit:
+            break
+    return imgs
+
+
+def extract_flyer_links_from_html(html: str, base_url: str, limit: int = 4) -> list[str]:
+    base_host = urlparse(base_url).netloc.lower()
+    hrefs = re.findall(r'href=["\']([^"\']+)["\']', html, flags=re.I)
+    links = []
+    for href in hrefs:
+        if href.startswith("#") or href.startswith("javascript:") or href.startswith("mailto:"):
+            continue
+        full = urljoin(base_url, href)
+        parsed = urlparse(full)
+        if parsed.scheme not in ("http", "https"):
+            continue
+        if base_host and base_host not in parsed.netloc.lower():
+            continue
+        path_low = parsed.path.lower()
+        if any(k in path_low for k in ("letak", "katalog", "akcni", "nabidka", "brozura", "flyer")):
+            if full.rstrip("/") != base_url.rstrip("/") and full not in links:
+                links.append(full)
+        if len(links) >= limit:
+            break
+    return links
+
+
+def fetch_page_data(url: str) -> tuple[str, str, list[str], list[str]]:
     if not url:
-        return "", "", []
+        return "", "", [], []
     try:
         r = requests.get(url, headers=HEADERS, timeout=25)
         r.raise_for_status()
@@ -72,25 +146,38 @@ def fetch_page_data(url: str) -> tuple[str, str, list[str]]:
         clean = re.sub(r"<[^>]+>", " ", clean)
         clean = re.sub(r"\s+", " ", clean).strip()[:8000]
 
-        raw_imgs = re.findall(
-            r'(?:src|data-src|content)=["\']([^"\']+\.(?:jpg|jpeg|png|webp)[^"\']*)["\']',
-            html,
-            flags=re.I,
-        )
-        candidate_imgs = []
-        for raw in raw_imgs:
-            full = urljoin(url, raw)
-            if any(skip in full.lower() for skip in ("logo", "icon", "sprite", "avatar", "svg")):
-                continue
-            if full not in candidate_imgs:
-                candidate_imgs.append(full)
-            if len(candidate_imgs) >= 8:
-                break
+        candidate_imgs = extract_images_from_html(html, url, limit=10)
+        flyer_links = extract_flyer_links_from_html(html, url, limit=4)
 
-        summary = f"URL: {url}\nTEXT_SNIPPET: {clean}\nCANDIDATE_IMAGES: {candidate_imgs}"
-        return digest, summary, candidate_imgs
+        summary = (
+            f"URL: {url}\n"
+            f"TEXT_SNIPPET: {clean}\n"
+            f"FLYER_LINKS: {flyer_links}\n"
+            f"CANDIDATE_IMAGES: {candidate_imgs}"
+        )
+        return digest, summary, candidate_imgs, flyer_links
     except Exception as exc:
-        return f"err:{exc}", f"URL: {url}\nFETCH_ERROR: {exc}", []
+        return f"err:{exc}", f"URL: {url}\nFETCH_ERROR: {exc}", [], []
+
+
+def collect_images_from_flyer_links(flyer_links: list[str], fallback_imgs: list[str]) -> list[str]:
+    collected = []
+    for link in flyer_links[:3]:
+        try:
+            r = requests.get(link, headers=HEADERS, timeout=25)
+            r.raise_for_status()
+            imgs = extract_images_from_html(r.text, link, limit=6)
+            for img in imgs:
+                if img not in collected:
+                    collected.append(img)
+                if len(collected) >= 8:
+                    return collected
+        except Exception as exc:
+            print(f"  [Detail letáku] Nelze načíst {link}: {exc}")
+    for img in fallback_imgs:
+        if img not in collected:
+            collected.append(img)
+    return collected
 
 
 def evaluate_flyer_status(store: str, prev_state: dict, page_summary: str, now_iso: str) -> dict:
@@ -101,7 +188,7 @@ def evaluate_flyer_status(store: str, prev_state: dict, page_summary: str, now_i
         "Posuď:\n"
         "1) new_flyer_detected: true, pokud se na stránce objevil nový akční leták nebo nové období platnosti oproti předchozímu stavu.\n"
         "2) estimated_next_flyer_date: odhadované datum dalšího nového letáku (YYYY-MM-DD) podle platnosti aktuálního letáku, nebo null.\n"
-        "3) selected_flyer_images: vyber z CANDIDATE_IMAGES nejvýše 4 URL obrázků, které nejpravděpodobněji představují stránky nebo náhledy letáku.\n"
+        "3) selected_flyer_images: vyber z dostupných obrázků nejvýše 4 URL obrázků, které nejpravděpodobněji představují stránky nebo náhledy letáku.\n"
         "4) reason: stručné české shrnutí stavu."
     )
     schema = {
@@ -186,11 +273,6 @@ def supabase_ready() -> bool:
 
 def supabase_get_room_row() -> dict | None:
     if not supabase_ready():
-        print(
-            f"[Supabase] Přeskočeno čtení: SUPABASE_URL_len={len(SUPABASE_URL)}, "
-            f"starts_http={SUPABASE_URL.startswith(('http://', 'https://'))}, "
-            f"SUPABASE_KEY_len={len(SUPABASE_KEY)}"
-        )
         return None
     headers = {
         "apikey": SUPABASE_KEY,
@@ -202,12 +284,6 @@ def supabase_get_room_row() -> dict | None:
         headers=headers,
         timeout=20,
     )
-    if not r.ok:
-        print(
-            f"[Supabase] GET chyba: status={r.status_code}, "
-            f"key_prefix={SUPABASE_KEY[:8]}, key_len={len(SUPABASE_KEY)}, "
-            f"body={r.text[:300]}"
-        )
     r.raise_for_status()
     rows = r.json()
     return rows[0] if rows else None
@@ -235,11 +311,6 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
         json=body,
         timeout=25,
     )
-    if not r.ok:
-        print(
-            f"[Supabase] POST chyba: status={r.status_code}, "
-            f"body={r.text[:300]}"
-        )
     r.raise_for_status()
 
 
@@ -270,7 +341,10 @@ def main():
         prev_hash = prev_store_state.get("last_hash")
         last_checked_day = (prev_store_state.get("last_checked") or "")[:10]
 
-        digest, summary, _ = fetch_page_data(page_url)
+        digest, summary, page_imgs, flyer_links = fetch_page_data(page_url)
+        detail_imgs = collect_images_from_flyer_links(flyer_links, page_imgs)
+        enriched_summary = f"{summary}\nDETAIL_FLYER_IMAGES: {detail_imgs}"
+
         page_changed = bool(digest) and not digest.startswith("err:") and digest != prev_hash
 
         eval_res = prev_store_state.get("last_eval") or {
@@ -282,7 +356,7 @@ def main():
 
         if GEMINI_API_KEY and (page_changed or last_checked_day != today_day):
             try:
-                eval_res = evaluate_flyer_status(store, prev_store_state, summary, now_iso)
+                eval_res = evaluate_flyer_status(store, prev_store_state, enriched_summary, now_iso)
             except Exception as exc:
                 eval_res = {
                     **eval_res,
@@ -297,8 +371,13 @@ def main():
             }
 
         manual_imgs = list(src.get("flyer_images") or [])
-        auto_imgs = list(eval_res.get("selected_flyer_images") or [])
+        auto_imgs = list(eval_res.get("selected_flyer_images") or []) or detail_imgs[:4]
         target_images = manual_imgs if manual_imgs else auto_imgs
+
+        print(
+            f"[{store}] odkazů na letáky: {len(flyer_links)}, "
+            f"kandidátů obrázků: {len(detail_imgs)}, vybráno: {len(target_images)}"
+        )
 
         should_extract = bool(eval_res.get("new_flyer_detected")) or (
             bool(manual_imgs) and page_changed
@@ -311,10 +390,12 @@ def main():
                     ir.raise_for_status()
                     pil_img = Image.open(io.BytesIO(ir.content))
                     if pil_img.width < 250 or pil_img.height < 250:
+                        print(f"[{store}] obrázek {idx} přeskočen (malý rozměr {pil_img.size})")
                         continue
                     buf = io.BytesIO()
                     pil_img.convert("RGB").save(buf, format="JPEG", quality=88)
                     items = extract_offers_and_boxes(store, buf.getvalue(), idx)
+                    print(f"[{store}] obrázek {idx}: extrahováno položek={len(items)}")
                     for item in items:
                         name = (item.get("name") or "").strip()
                         price = float(item.get("price") or 0)
