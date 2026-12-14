@@ -32,12 +32,13 @@ MAX_DETAILS_PER_PAGE = 8
 MAX_OFFERS_PER_PAGE = 35
 MAX_RUN_SECONDS = 300
 MAX_CONSECUTIVE_FAILURES = 3
+MAX_API_RETRIES = 2
 PAUSE_BETWEEN_CALLS = 1.2
 PAGE_TEXT_CHARS = 9000
 DETAIL_TEXT_CHARS = 4500
 MAX_IMAGE_WIDTH = 850
 IMAGE_JPEG_QUALITY = 72
-GEMINI_TIMEOUT = 40
+GEMINI_TIMEOUT = 55
 
 CATEGORY_PLACEHOLDERS = {
     "mléčné": "mleko.jpg",
@@ -97,21 +98,42 @@ def _post_gemini_model(model_name: str, payload: dict):
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model_name}:generateContent?key={GEMINI_API_KEY}"
     )
-    resp = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT)
-    if resp.status_code in (404, 429, 500, 502, 503, 504):
-        raise requests.HTTPError(
-            f"{resp.status_code} Error for url: {url}",
-            response=resp,
-        )
-    resp.raise_for_status()
-    data = resp.json()
-    candidates = data.get("candidates") or []
-    content_parts = (
-        ((candidates[0].get("content") or {}).get("parts")) or []
-        if candidates
-        else []
-    )
-    return content_parts[0].get("text", "") if content_parts else ""
+    last_err = None
+    for attempt in range(MAX_API_RETRIES + 1):
+        try:
+            resp = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT)
+            if resp.status_code in (429, 500, 502, 503, 504):
+                last_err = requests.HTTPError(
+                    f"{resp.status_code} Error for url: {url}",
+                    response=resp,
+                )
+                if attempt < MAX_API_RETRIES:
+                    time.sleep(1.5 * (attempt + 1))
+                    continue
+                raise last_err
+            if resp.status_code == 404:
+                raise requests.HTTPError(
+                    f"{resp.status_code} Error for url: {url}",
+                    response=resp,
+                )
+            resp.raise_for_status()
+            data = resp.json()
+            candidates = data.get("candidates") or []
+            content_parts = (
+                ((candidates[0].get("content") or {}).get("parts")) or []
+                if candidates
+                else []
+            )
+            return content_parts[0].get("text", "") if content_parts else ""
+        except requests.exceptions.Timeout as tex:
+            last_err = tex
+            if attempt < MAX_API_RETRIES:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    if last_err:
+        raise last_err
+    return ""
 
 
 def call_gemini(parts: list, response_schema: dict | None = None, allow_backup: bool = True, phase: str = ""):
