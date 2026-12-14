@@ -189,7 +189,7 @@ def extract_detail_offer_from_text(store: str, page_no: int, idx: int, detail_te
     prompt = (
         f"Obchod: {store}, strana katalogu {page_no}, detail položky #{idx}.\n"
         f"Text stránky detailu produktu:\n{detail_text[:DETAIL_TEXT_CHARS]}\n\n"
-        "Vytáhni akční položku s cenou pro obchod {store} (pokud není k dispozici, vrať null):\n"
+        f"Vytáhni akční položku s cenou pro obchod {store} (pokud není k dispozici, vrať null):\n"
         "- name: přesný název produktu\n"
         "- brand: značka produktu nebo null\n"
         "- price: cena jako číslo v Kč (např. '39,90 Kč' -> 39.9)\n"
@@ -332,6 +332,19 @@ def is_catalog_listing_url(url: str) -> bool:
     parsed = urlparse(url)
     params = dict(parse_qsl(parsed.query, keep_blank_values=True))
     return "/produkty" in parsed.path or "shop" in params
+
+
+def is_stale_active_flyer(active_flyer: dict | None, page_url: str) -> bool:
+    if not isinstance(active_flyer, dict) or not page_url:
+        return False
+    saved_u = (active_flyer.get("url") or "").strip()
+    if not saved_u:
+        return False
+    saved_parsed = urlparse(saved_u)
+    src_parsed = urlparse(page_url)
+    if saved_parsed.netloc and src_parsed.netloc and saved_parsed.netloc != src_parsed.netloc:
+        return True
+    return False
 
 
 def collect_detail_links(page, base_url: str) -> list[dict]:
@@ -619,6 +632,13 @@ def main():
             completed_flyers = list(store_state.get("completed_flyers") or [])
             active_flyer = store_state.get("active_flyer")
 
+            if is_stale_active_flyer(active_flyer, page_url):
+                print(
+                    f"[{store}] Resetuji starý rozpracovaný záznam '{active_flyer.get('url')}' "
+                    f"(neodpovídá zdroji {page_url})."
+                )
+                active_flyer = None
+
             eval_summary = store_state.get("last_eval") or {
                 "new_flyer_detected": False,
                 "estimated_next_flyer_date": None,
@@ -736,13 +756,11 @@ def main():
                                 except Exception as dexc:
                                     print(f"[{store}] Strana {cur_page_num} detail #{idx} selhal: {dexc}")
 
-                            # Vrátíme se zpět na stránku seznamu
                             if page.url != listing_url:
                                 page.goto(listing_url, wait_until="domcontentloaded", timeout=30000)
                                 page.wait_for_timeout(1000)
                                 p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
 
-                            # Doplníme zbylé položky ze seznamu, pokud jich bylo víc než MAX_DETAILS_PER_PAGE
                             if len(detail_links) > MAX_DETAILS_PER_PAGE:
                                 try:
                                     time.sleep(PAUSE_BETWEEN_CALLS)
