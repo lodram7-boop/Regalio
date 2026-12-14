@@ -27,13 +27,13 @@ PRIMARY_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").s
 BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen").strip()
 
 MAX_STORES_PER_RUN = 1
-MAX_PAGES_PER_FLYER_RUN = 7
+MAX_PAGES_PER_FLYER_RUN = 6
 MAX_OFFERS_PER_PAGE = 25
-PAUSE_BETWEEN_CALLS = 2.0
+PAUSE_BETWEEN_CALLS = 3.0
 PAGE_TEXT_CHARS = 7000
 MAX_IMAGE_WIDTH = 850
 IMAGE_JPEG_QUALITY = 72
-GEMINI_TIMEOUT = 35
+GEMINI_TIMEOUT = 40
 
 CATEGORY_PLACEHOLDERS = {
     "mléčné": "mleko.jpg",
@@ -109,7 +109,7 @@ def _post_gemini_model(model_name: str, payload: dict):
     return content_parts[0].get("text", "") if content_parts else ""
 
 
-def call_gemini(parts: list, response_schema: dict | None = None, allow_backup: bool = True):
+def call_gemini(parts: list, response_schema: dict | None = None, allow_backup: bool = True, phase: str = ""):
     if not GEMINI_API_KEY:
         raise RuntimeError("Chybí GEMINI_API_KEY")
 
@@ -141,7 +141,7 @@ def call_gemini(parts: list, response_schema: dict | None = None, allow_backup: 
                 return {}
             return json.loads(text)
         except Exception as exc:
-            last_exc = exc
+            last_exc = RuntimeError(f"[{phase or 'gemini'}/{model_name}] {exc}")
             continue
     raise last_exc
 
@@ -176,7 +176,7 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
         },
         "required": ["has_new_flyer", "reason"],
     }
-    return call_gemini([{"text": prompt}], schema, allow_backup=True)
+    return call_gemini([{"text": prompt}], schema, allow_backup=True, phase="pick_new_flyer")
 
 
 def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, page_text: str) -> list[dict]:
@@ -206,7 +206,7 @@ def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, pa
             "required": ["name", "price"],
         },
     }
-    return call_gemini([{"text": prompt}], schema, allow_backup=False)
+    return call_gemini([{"text": prompt}], schema, allow_backup=False, phase=f"page-{page_no}-text")
 
 
 def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, jpeg_bytes: bytes) -> list[dict]:
@@ -243,6 +243,7 @@ def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, j
         ],
         schema,
         allow_backup=False,
+        phase=f"page-{page_no}-image",
     )
 
 
@@ -519,36 +520,40 @@ def main():
                 ]
 
                 if not active_flyer:
-                    time.sleep(PAUSE_BETWEEN_CALLS)
-                    decision = pick_new_flyer(store, overview_text, links, store_state, now_iso)
-                    eval_summary = {
-                        "new_flyer_detected": bool(decision.get("has_new_flyer")),
-                        "estimated_next_flyer_date": decision.get("estimated_next_flyer_date"),
-                        "reason": decision.get("reason") or "Vyhodnoceno",
-                    }
-                    print(f"[{store}] {eval_summary['reason']}")
-
-                    if decision.get("has_new_flyer"):
-                        title = (decision.get("flyer_title") or f"{store} leták").strip()
-                        target_url = decision.get("flyer_url")
-                        link_txt = (decision.get("link_text") or "").strip()
-
-                        if target_url:
-                            page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
-                            page.wait_for_timeout(1400)
-                        elif link_txt:
-                            try:
-                                page.get_by_text(link_txt, exact=False).first.click(timeout=2500)
-                                page.wait_for_timeout(1400)
-                            except Exception:
-                                pass
-
-                        print(f"[{store}] Otevřený cíl letáku '{title}': {page.url}")
-                        active_flyer = {
-                            "title": title,
-                            "url": page.url,
-                            "current_page": 1,
+                    try:
+                        time.sleep(PAUSE_BETWEEN_CALLS)
+                        decision = pick_new_flyer(store, overview_text, links, store_state, now_iso)
+                        eval_summary = {
+                            "new_flyer_detected": bool(decision.get("has_new_flyer")),
+                            "estimated_next_flyer_date": decision.get("estimated_next_flyer_date"),
+                            "reason": decision.get("reason") or "Vyhodnoceno",
                         }
+                        print(f"[{store}] {eval_summary['reason']}")
+
+                        if decision.get("has_new_flyer"):
+                            title = (decision.get("flyer_title") or f"{store} leták").strip()
+                            target_url = decision.get("flyer_url")
+                            link_txt = (decision.get("link_text") or "").strip()
+
+                            if target_url:
+                                page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
+                                page.wait_for_timeout(1400)
+                            elif link_txt:
+                                try:
+                                    page.get_by_text(link_txt, exact=False).first.click(timeout=2500)
+                                    page.wait_for_timeout(1400)
+                                except Exception:
+                                    pass
+
+                            print(f"[{store}] Otevřený cíl letáku '{title}': {page.url}")
+                            active_flyer = {
+                                "title": title,
+                                "url": page.url,
+                                "current_page": 1,
+                            }
+                    except Exception as pexc:
+                        print(f"[{store}] Výběr letáku selhal: {pexc}")
+                        eval_summary["reason"] = f"Výběr letáku selhal: {pexc}"
 
                 if active_flyer:
                     cur_page_num = int(active_flyer.get("current_page") or 1)
