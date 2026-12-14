@@ -33,6 +33,7 @@ MAX_OFFERS_PER_PAGE = 35
 MAX_RUN_SECONDS = 300
 MAX_CONSECUTIVE_FAILURES = 3
 MAX_API_RETRIES = 2
+COMPLETED_COOLDOWN_HOURS = 20
 PAUSE_BETWEEN_CALLS = 1.2
 PAGE_TEXT_CHARS = 9000
 DETAIL_TEXT_CHARS = 4500
@@ -70,6 +71,10 @@ FLYER_CONTAINER_SELECTORS = [
 ]
 
 
+class QuotaExceededError(RuntimeError):
+    pass
+
+
 def load_json(path: Path, default):
     if not path.exists():
         return default
@@ -79,6 +84,32 @@ def load_json(path: Path, default):
 def save_json(path: Path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def parse_iso_dt(value: str | None) -> datetime | None:
+    if not value or not isinstance(value, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except ValueError:
+        return None
+
+
+def is_store_in_cooldown(store_state: dict, now_dt: datetime) -> tuple[bool, float]:
+    if not isinstance(store_state, dict):
+        return False, 0.0
+    if store_state.get("active_flyer"):
+        return False, 0.0
+    last_done = parse_iso_dt(store_state.get("last_completed_at"))
+    if not last_done:
+        return False, 0.0
+    elapsed_hours = (now_dt - last_done).total_seconds() / 3600.0
+    if elapsed_hours < COMPLETED_COOLDOWN_HOURS:
+        return True, max(0.0, COMPLETED_COOLDOWN_HOURS - elapsed_hours)
+    return False, 0.0
 
 
 def compress_image_to_jpeg(raw_bytes: bytes) -> bytes:
@@ -102,7 +133,9 @@ def _post_gemini_model(model_name: str, payload: dict):
     for attempt in range(MAX_API_RETRIES + 1):
         try:
             resp = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT)
-            if resp.status_code in (429, 500, 502, 503, 504):
+            if resp.status_code == 429:
+                raise QuotaExceededError(f"429 TooManyRequests for model {model_name}")
+            if resp.status_code in (500, 502, 503, 504):
                 last_err = requests.HTTPError(
                     f"{resp.status_code} Error for url: {url}",
                     response=resp,
@@ -167,6 +200,8 @@ def call_gemini(parts: list, response_schema: dict | None = None, allow_backup: 
                     return []
                 return {}
             return json.loads(text)
+        except QuotaExceededError:
+            raise
         except Exception as exc:
             last_exc = RuntimeError(f"[{phase or 'gemini'}/{model_name}] {exc}")
             continue
@@ -612,9 +647,34 @@ def normalize_offer_item(store: str, item: dict, source_tag: str, now_iso: str) 
     }
 
 
+def select_batch_sources(sources: list[dict], state_stores: dict, run_counter: int, now_dt: datetime) -> list[dict]:
+    if not sources:
+        return []
+    start_idx = (run_counter * MAX_STORES_PER_RUN) % len(sources)
+    rotated = sources[start_idx:] + sources[:start_idx]
+
+    active_candidates = []
+    ready_candidates = []
+    for src in rotated:
+        st_name = src.get("store", "Obchod")
+        st_state = state_stores.get(st_name, {})
+        if st_state.get("active_flyer"):
+            active_candidates.append(src)
+        else:
+            in_cd, _ = is_store_in_cooldown(st_state, now_dt)
+            if not in_cd:
+                ready_candidates.append(src)
+
+    prioritized = active_candidates + ready_candidates
+    if not prioritized:
+        return rotated[:MAX_STORES_PER_RUN]
+    return prioritized[:MAX_STORES_PER_RUN]
+
+
 def main():
     started_at = time.monotonic()
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat()
     sources = load_json(SOURCES_FILE, {"sources": []}).get("sources", [])
     state = load_json(STATE_FILE, {"last_run": None, "stores": {}})
 
@@ -643,13 +703,9 @@ def main():
     run_counter = int(state.get("run_counter", 0))
     state["run_counter"] = run_counter + 1
 
-    batch_sources = []
-    if sources:
-        start_idx = (run_counter * MAX_STORES_PER_RUN) % len(sources)
-        ordered = sources[start_idx:] + sources[:start_idx]
-        batch_sources = ordered[:MAX_STORES_PER_RUN]
-
+    batch_sources = select_batch_sources(sources, state["stores"], run_counter, now_dt)
     added_or_updated = 0
+    quota_hit = False
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -665,6 +721,8 @@ def main():
         page = context.new_page()
 
         for src in batch_sources:
+            if quota_hit:
+                break
             if time.monotonic() - started_at > MAX_RUN_SECONDS:
                 print("[Limit] Dosažen časový limit běhu před zpracováním dalšího obchodu.")
                 break
@@ -673,6 +731,7 @@ def main():
             page_url = src.get("page_url", "")
             store_state = state["stores"].get(store, {})
             completed_flyers = list(store_state.get("completed_flyers") or [])
+            last_completed_at = store_state.get("last_completed_at")
             active_flyer = store_state.get("active_flyer")
 
             if is_stale_active_flyer(active_flyer, page_url):
@@ -681,6 +740,17 @@ def main():
                     f"(neodpovídá zdroji {page_url})."
                 )
                 active_flyer = None
+
+            in_cd, remaining_h = is_store_in_cooldown(
+                {**store_state, "active_flyer": active_flyer},
+                now_dt,
+            )
+            if in_cd:
+                print(
+                    f"[{store}] Katalog již byl dokončen nedávno, přeskakuji bez volání API "
+                    f"(zbývá ~{remaining_h:.1f} h cooldownu)."
+                )
+                continue
 
             eval_summary = store_state.get("last_eval") or {
                 "new_flyer_detected": False,
@@ -751,11 +821,15 @@ def main():
                                 "url": page.url,
                                 "current_page": 1,
                             }
+                    except QuotaExceededError as qexc:
+                        print(f"[{store}] Dosažen limit Gemini API (429): {qexc}. Ukončuji běh pro další slot.")
+                        eval_summary["reason"] = "Limit API (429) – odloženo na další běh"
+                        quota_hit = True
                     except Exception as pexc:
                         print(f"[{store}] Výběr letáku selhal: {pexc}")
                         eval_summary["reason"] = f"Výběr letáku selhal: {pexc}"
 
-                if active_flyer:
+                if active_flyer and not quota_hit:
                     cur_page_num = int(active_flyer.get("current_page") or 1)
                     saved_url = active_flyer.get("url") or page_url
                     target_page_url = build_page_url(saved_url, cur_page_num) or saved_url
@@ -767,7 +841,7 @@ def main():
                     pages_scanned_this_run = 0
                     consecutive_failures = 0
 
-                    while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN:
+                    while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN and not quota_hit:
                         if time.monotonic() - started_at > MAX_RUN_SECONDS:
                             print(f"[{store}] Dosažen časový limit během procházení na straně {cur_page_num}.")
                             break
@@ -796,6 +870,10 @@ def main():
                                         page_offers.append(parsed_d)
                                         details_read += 1
                                         extraction_ok = True
+                                except QuotaExceededError as qexc:
+                                    print(f"[{store}] Limit API (429) na straně {cur_page_num} detail #{idx}: {qexc}")
+                                    quota_hit = True
+                                    break
                                 except Exception as dexc:
                                     print(f"[{store}] Strana {cur_page_num} detail #{idx} selhal: {dexc}")
 
@@ -804,7 +882,7 @@ def main():
                                 page.wait_for_timeout(900)
                                 p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
 
-                            if len(detail_links) > MAX_DETAILS_PER_PAGE:
+                            if len(detail_links) > MAX_DETAILS_PER_PAGE and not quota_hit:
                                 try:
                                     time.sleep(PAUSE_BETWEEN_CALLS)
                                     list_offers = extract_page_offers_from_text(
@@ -819,6 +897,9 @@ def main():
                                             page_offers.append(lo)
                                             existing_names.add(lname)
                                     extraction_ok = True
+                                except QuotaExceededError as qexc:
+                                    print(f"[{store}] Limit API (429) na straně {cur_page_num} zbytek seznamu: {qexc}")
+                                    quota_hit = True
                                 except Exception as lexc:
                                     print(f"[{store}] Strana {cur_page_num} zbytek seznamu selhal: {lexc}")
                         else:
@@ -829,10 +910,13 @@ def main():
                                     store, active_flyer["title"], cur_page_num, p_text
                                 )
                                 extraction_ok = True
+                            except QuotaExceededError as qexc:
+                                print(f"[{store}] Limit API (429) na straně {cur_page_num} text: {qexc}")
+                                quota_hit = True
                             except Exception as texc:
                                 print(f"[{store}] Strana {cur_page_num} text selhal: {texc}")
 
-                            if not page_offers:
+                            if not page_offers and not quota_hit:
                                 shot_bytes = capture_flyer_image(page)
                                 source_tag = "playwright-image-fallback"
                                 try:
@@ -841,9 +925,39 @@ def main():
                                         store, active_flyer["title"], cur_page_num, shot_bytes
                                     )
                                     extraction_ok = True
+                                except QuotaExceededError as qexc:
+                                    print(f"[{store}] Limit API (429) na straně {cur_page_num} obrázek: {qexc}")
+                                    quota_hit = True
                                 except Exception as iexc:
                                     print(f"[{store}] Strana {cur_page_num} obrázek selhal: {iexc}")
                                     page_offers = []
+
+                        saved_on_page = 0
+                        for item in page_offers[:MAX_OFFERS_PER_PAGE]:
+                            offer_obj = normalize_offer_item(store, item, source_tag, now_iso)
+                            if not offer_obj:
+                                continue
+                            existing_offers = upsert_offer(existing_offers, offer_obj)
+                            added_or_updated += 1
+                            saved_on_page += 1
+
+                        if saved_on_page > 0 or not quota_hit:
+                            print(
+                                f"[{store}] '{active_flyer['title']}' strana {cur_page_num} ({source_tag}, detaily: {details_read}) "
+                                f"-> {saved_on_page} položek | url={page.url}"
+                            )
+
+                        if quota_hit:
+                            print(f"[{store}] Ukládám rozpracovanou stranu {cur_page_num} kvůli limitu API (429).")
+                            state["stores"][store] = {
+                                "last_checked": now_iso,
+                                "last_completed_at": last_completed_at,
+                                "last_eval": eval_summary,
+                                "completed_flyers": completed_flyers[-30:],
+                                "active_flyer": active_flyer,
+                            }
+                            persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
+                            break
 
                         if extraction_ok:
                             consecutive_failures = 0
@@ -856,20 +970,6 @@ def main():
                                 )
                                 break
 
-                        saved_on_page = 0
-                        for item in page_offers[:MAX_OFFERS_PER_PAGE]:
-                            offer_obj = normalize_offer_item(store, item, source_tag, now_iso)
-                            if not offer_obj:
-                                continue
-                            existing_offers = upsert_offer(existing_offers, offer_obj)
-                            added_or_updated += 1
-                            saved_on_page += 1
-
-                        print(
-                            f"[{store}] '{active_flyer['title']}' strana {cur_page_num} ({source_tag}, detaily: {details_read}) "
-                            f"-> {saved_on_page} položek | url={page.url}"
-                        )
-
                         pages_scanned_this_run += 1
 
                         if reached_catalog_end(p_text):
@@ -877,8 +977,10 @@ def main():
                             if active_flyer["title"] not in completed_flyers:
                                 completed_flyers.append(active_flyer["title"])
                             active_flyer = None
+                            last_completed_at = now_iso
                             state["stores"][store] = {
                                 "last_checked": now_iso,
+                                "last_completed_at": last_completed_at,
                                 "last_eval": eval_summary,
                                 "completed_flyers": completed_flyers[-30:],
                                 "active_flyer": active_flyer,
@@ -899,6 +1001,7 @@ def main():
                             )
                             state["stores"][store] = {
                                 "last_checked": now_iso,
+                                "last_completed_at": last_completed_at,
                                 "last_eval": eval_summary,
                                 "completed_flyers": completed_flyers[-30:],
                                 "active_flyer": active_flyer,
@@ -911,6 +1014,7 @@ def main():
                         active_flyer["current_page"] = cur_page_num
                         state["stores"][store] = {
                             "last_checked": now_iso,
+                            "last_completed_at": last_completed_at,
                             "last_eval": eval_summary,
                             "completed_flyers": completed_flyers[-30:],
                             "active_flyer": active_flyer,
@@ -923,6 +1027,7 @@ def main():
 
             state["stores"][store] = {
                 "last_checked": now_iso,
+                "last_completed_at": last_completed_at,
                 "last_eval": eval_summary,
                 "completed_flyers": completed_flyers[-30:],
                 "active_flyer": active_flyer,
