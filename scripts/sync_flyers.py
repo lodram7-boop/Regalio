@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -9,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlunparse
 
 import requests
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -25,10 +27,13 @@ PRIMARY_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").s
 BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen").strip()
 
 MAX_STORES_PER_RUN = 1
-MAX_PAGES_PER_FLYER_RUN = 4
+MAX_PAGES_PER_FLYER_RUN = 7
 MAX_OFFERS_PER_PAGE = 25
-PAUSE_BETWEEN_CALLS = 5.0
+PAUSE_BETWEEN_CALLS = 2.0
 PAGE_TEXT_CHARS = 7000
+MAX_IMAGE_WIDTH = 850
+IMAGE_JPEG_QUALITY = 72
+GEMINI_TIMEOUT = 35
 
 CATEGORY_PLACEHOLDERS = {
     "mléčné": "mleko.jpg",
@@ -70,12 +75,24 @@ def save_json(path: Path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def compress_image_to_jpeg(raw_bytes: bytes) -> bytes:
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        rgb = img.convert("RGB")
+        if rgb.width > MAX_IMAGE_WIDTH:
+            ratio = MAX_IMAGE_WIDTH / float(rgb.width)
+            new_h = max(1, int(rgb.height * ratio))
+            rgb = rgb.resize((MAX_IMAGE_WIDTH, new_h), Image.Resampling.LANCZOS)
+        out = io.BytesIO()
+        rgb.save(out, format="JPEG", quality=IMAGE_JPEG_QUALITY, optimize=True)
+        return out.getvalue()
+
+
 def _post_gemini_model(model_name: str, payload: dict):
     url = (
         f"https://generativelanguage.googleapis.com/v1beta/models/"
         f"{model_name}:generateContent?key={GEMINI_API_KEY}"
     )
-    resp = requests.post(url, json=payload, timeout=75)
+    resp = requests.post(url, json=payload, timeout=GEMINI_TIMEOUT)
     if resp.status_code in (404, 429, 500, 502, 503, 504):
         raise requests.HTTPError(
             f"{resp.status_code} Error for url: {url}",
@@ -92,7 +109,7 @@ def _post_gemini_model(model_name: str, payload: dict):
     return content_parts[0].get("text", "") if content_parts else ""
 
 
-def call_gemini(parts: list, response_schema: dict | None = None):
+def call_gemini(parts: list, response_schema: dict | None = None, allow_backup: bool = True):
     if not GEMINI_API_KEY:
         raise RuntimeError("Chybí GEMINI_API_KEY")
 
@@ -109,27 +126,23 @@ def call_gemini(parts: list, response_schema: dict | None = None):
     }
 
     models_to_try = [PRIMARY_GEMINI_MODEL]
-    if BACKUP_GEMINI_MODEL and BACKUP_GEMINI_MODEL not in models_to_try:
+    if allow_backup and BACKUP_GEMINI_MODEL and BACKUP_GEMINI_MODEL not in models_to_try:
         models_to_try.append(BACKUP_GEMINI_MODEL)
 
     last_exc = None
     for m_idx, model_name in enumerate(models_to_try):
         if m_idx > 0:
             time.sleep(PAUSE_BETWEEN_CALLS)
-        for attempt in range(2):
-            try:
-                text = _post_gemini_model(model_name, payload)
-                if not text.strip():
-                    if response_schema and response_schema.get("type") == "ARRAY":
-                        return []
-                    return {}
-                return json.loads(text)
-            except Exception as exc:
-                last_exc = exc
-                if attempt < 1:
-                    time.sleep(PAUSE_BETWEEN_CALLS)
-                else:
-                    break
+        try:
+            text = _post_gemini_model(model_name, payload)
+            if not text.strip():
+                if response_schema and response_schema.get("type") == "ARRAY":
+                    return []
+                return {}
+            return json.loads(text)
+        except Exception as exc:
+            last_exc = exc
+            continue
     raise last_exc
 
 
@@ -163,7 +176,7 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
         },
         "required": ["has_new_flyer", "reason"],
     }
-    return call_gemini([{"text": prompt}], schema)
+    return call_gemini([{"text": prompt}], schema, allow_backup=True)
 
 
 def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, page_text: str) -> list[dict]:
@@ -193,11 +206,11 @@ def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, pa
             "required": ["name", "price"],
         },
     }
-    return call_gemini([{"text": prompt}], schema)
+    return call_gemini([{"text": prompt}], schema, allow_backup=False)
 
 
-def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, png_bytes: bytes) -> list[dict]:
-    b64 = base64.b64encode(png_bytes).decode("ascii")
+def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, jpeg_bytes: bytes) -> list[dict]:
+    b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     prompt = (
         f"Obchod: {store}, leták: {flyer_title}, strana {page_no} (v textu nebyly nalezeny položky). "
         f"Vytáhni max {MAX_OFFERS_PER_PAGE} akčních položek s cenou:\n"
@@ -226,9 +239,10 @@ def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, p
     return call_gemini(
         [
             {"text": prompt},
-            {"inline_data": {"mime_type": "image/png", "data": b64}},
+            {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
         ],
         schema,
+        allow_backup=False,
     )
 
 
@@ -268,9 +282,9 @@ def dismiss_cookies(page):
     for label in ("Přijmout vše", "Souhlasím", "Povolit vše", "Accept all", "OK"):
         try:
             btn = page.get_by_role("button", name=re.compile(label, re.I)).first
-            if btn.is_visible(timeout=1200):
-                btn.click(timeout=1500)
-                page.wait_for_timeout(600)
+            if btn.is_visible(timeout=1000):
+                btn.click(timeout=1200)
+                page.wait_for_timeout(400)
                 return
         except Exception:
             pass
@@ -299,13 +313,15 @@ def capture_flyer_image(page) -> bytes:
     for selector in FLYER_CONTAINER_SELECTORS:
         try:
             loc = page.locator(selector).first
-            if loc.is_visible(timeout=800):
+            if loc.is_visible(timeout=600):
                 box = loc.bounding_box()
                 if box and box.get("width", 0) >= 220 and box.get("height", 0) >= 220:
-                    return loc.screenshot(type="png")
+                    raw = loc.screenshot(type="png")
+                    return compress_image_to_jpeg(raw)
         except Exception:
             pass
-    return page.screenshot(type="png", full_page=False)
+    raw = page.screenshot(type="png", full_page=False)
+    return compress_image_to_jpeg(raw)
 
 
 def _page_changed(page, before_text: str, before_shot_hash: str, before_url: str) -> bool:
@@ -337,8 +353,8 @@ def advance_to_next_page(
     next_url = build_page_url(before_url, candidate_page)
     if next_url and next_url != before_url:
         try:
-            page.goto(next_url, wait_until="domcontentloaded", timeout=35000)
-            page.wait_for_timeout(1800)
+            page.goto(next_url, wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(1200)
             if _page_changed(page, before_text, before_shot_hash, before_url):
                 return True, candidate_page
         except Exception:
@@ -353,9 +369,9 @@ def advance_to_next_page(
     ):
         try:
             el = page.locator(selector).first
-            if el.is_visible(timeout=800) and el.is_enabled():
-                el.click(timeout=2000)
-                page.wait_for_timeout(1400)
+            if el.is_visible(timeout=600) and el.is_enabled():
+                el.click(timeout=1500)
+                page.wait_for_timeout(1000)
                 if _page_changed(page, before_text, before_shot_hash, before_url):
                     return True, current_page_num + max(1, step)
         except Exception:
@@ -363,7 +379,7 @@ def advance_to_next_page(
 
     try:
         page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(1400)
+        page.wait_for_timeout(1000)
         if _page_changed(page, before_text, before_shot_hash, before_url):
             return True, current_page_num + max(1, step)
     except Exception:
@@ -484,8 +500,8 @@ def main():
             }
 
             try:
-                page.goto(page_url, wait_until="domcontentloaded", timeout=35000)
-                page.wait_for_timeout(1800)
+                page.goto(page_url, wait_until="domcontentloaded", timeout=30000)
+                page.wait_for_timeout(1200)
                 dismiss_cookies(page)
 
                 overview_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
@@ -518,12 +534,12 @@ def main():
                         link_txt = (decision.get("link_text") or "").strip()
 
                         if target_url:
-                            page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
-                            page.wait_for_timeout(2000)
+                            page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
+                            page.wait_for_timeout(1400)
                         elif link_txt:
                             try:
-                                page.get_by_text(link_txt, exact=False).first.click(timeout=3000)
-                                page.wait_for_timeout(2000)
+                                page.get_by_text(link_txt, exact=False).first.click(timeout=2500)
+                                page.wait_for_timeout(1400)
                             except Exception:
                                 pass
 
@@ -540,8 +556,8 @@ def main():
                     target_page_url = build_page_url(saved_url, cur_page_num) or saved_url
 
                     if target_page_url and page.url != target_page_url:
-                        page.goto(target_page_url, wait_until="domcontentloaded", timeout=35000)
-                        page.wait_for_timeout(1800)
+                        page.goto(target_page_url, wait_until="domcontentloaded", timeout=30000)
+                        page.wait_for_timeout(1200)
 
                     pages_scanned_this_run = 0
                     while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN:
@@ -550,18 +566,26 @@ def main():
                         shot_bytes = capture_flyer_image(page)
                         shot_hash = hashlib.md5(shot_bytes).hexdigest()
 
-                        time.sleep(PAUSE_BETWEEN_CALLS)
-                        offers = extract_page_offers_from_text(
-                            store, active_flyer["title"], cur_page_num, p_text
-                        )
+                        offers = []
                         source_tag = "playwright-text"
+                        try:
+                            time.sleep(PAUSE_BETWEEN_CALLS)
+                            offers = extract_page_offers_from_text(
+                                store, active_flyer["title"], cur_page_num, p_text
+                            )
+                        except Exception as texc:
+                            print(f"[{store}] Strana {cur_page_num} text selhal: {texc}")
 
                         if not offers:
-                            time.sleep(PAUSE_BETWEEN_CALLS)
-                            offers = extract_page_offers_from_image(
-                                store, active_flyer["title"], cur_page_num, shot_bytes
-                            )
                             source_tag = "playwright-image-fallback"
+                            try:
+                                time.sleep(PAUSE_BETWEEN_CALLS)
+                                offers = extract_page_offers_from_image(
+                                    store, active_flyer["title"], cur_page_num, shot_bytes
+                                )
+                            except Exception as iexc:
+                                print(f"[{store}] Strana {cur_page_num} obrázek selhal: {iexc}")
+                                offers = []
 
                         for item in offers[:MAX_OFFERS_PER_PAGE]:
                             name = (item.get("name") or "").strip()
