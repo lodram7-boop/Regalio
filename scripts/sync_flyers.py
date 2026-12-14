@@ -1,22 +1,19 @@
 import base64
 import hashlib
-import io
 import json
 import os
 import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import requests
-from PIL import Image
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES_FILE = ROOT / "data" / "flyer_sources.json"
 STATE_FILE = ROOT / "data" / "flyer_state.json"
-FALLBACK_OFFERS_FILE = ROOT / "data" / "fallback_offers.json"
 PLACEHOLDER_DIR = ROOT / "assets" / "placeholders"
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -28,7 +25,7 @@ PRIMARY_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").s
 BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen").strip()
 
 MAX_STORES_PER_RUN = 1
-MAX_PAGES_PER_FLYER_RUN = 5
+MAX_PAGES_PER_FLYER_RUN = 4
 MAX_OFFERS_PER_PAGE = 25
 PAUSE_BETWEEN_CALLS = 5.0
 PAGE_TEXT_CHARS = 7000
@@ -50,6 +47,15 @@ KEYWORD_PLACEHOLDERS = [
     (("jablko", "banán", "pomeranč", "avokádo", "rajče", "okurka", "paprika", "brambor", "ovoce", "zelenina"), "ovoce-zelenina.jpg"),
     (("pivo", "kozel", "plzeň", "víno", "džus", "voda", "cola", "káva", "čaj", "nápoj"), "napoje.jpg"),
     (("šampon", "sprchový", "mýdlo", "prací", "jar", "toaletní", "pasta", "drogerie", "čisticí"), "drogerie.jpg"),
+]
+
+FLYER_CONTAINER_SELECTORS = [
+    ".page__wrapper",
+    ".sheet__list",
+    "[class*='flyer-viewer' i]",
+    "[class*='leaflet-viewer' i]",
+    "[class*='brochure-viewer' i]",
+    "main",
 ]
 
 
@@ -134,7 +140,7 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
         f"Obchod: {store}. Čas UTC: {now_iso}.\n"
         f"Již dokončené letáky: {json.dumps(completed, ensure_ascii=False)}\n"
         f"Rozpracovaný leták: {json.dumps(active, ensure_ascii=False)}\n"
-        f"Nalezené odkazy na rozcestníku: {json.dumps(links[:25], ensure_ascii=False)}\n"
+        f"Nalezené odkazy na rozcestníku: {json.dumps(links[:30], ensure_ascii=False)}\n"
         f"Text rozcestníku:\n{overview_text[:5000]}\n\n"
         "Vyhodnoť, zda je k dispozici nový nebo rozpracovaný leták, který ještě není dokončen.\n"
         "Vrať objekt:\n"
@@ -270,7 +276,51 @@ def dismiss_cookies(page):
             pass
 
 
-def click_next_page(page) -> bool:
+def build_page_url(current_url: str, target_page: int) -> str | None:
+    if not current_url:
+        return None
+    parsed = urlparse(current_url)
+    new_path, count = re.subn(r"(/page/)\d+(?=/|$)", rf"\g<1>{target_page}", parsed.path, count=1)
+    if count == 0:
+        return None
+    return urlunparse(parsed._replace(path=new_path))
+
+
+def detect_spread_step(body_text: str) -> int:
+    m = re.search(r"\b(\d+)\s*-\s*(\d+)\s*/\s*\d+\b", body_text or "")
+    if m:
+        start_p, end_p = int(m.group(1)), int(m.group(2))
+        if end_p > start_p:
+            return max(1, end_p - start_p + 1)
+    return 1
+
+
+def capture_flyer_image(page) -> bytes:
+    for selector in FLYER_CONTAINER_SELECTORS:
+        try:
+            loc = page.locator(selector).first
+            if loc.is_visible(timeout=800):
+                box = loc.bounding_box()
+                if box and box.get("width", 0) >= 220 and box.get("height", 0) >= 220:
+                    return loc.screenshot(type="png")
+        except Exception:
+            pass
+    return page.screenshot(type="png", full_page=False)
+
+
+def advance_to_next_page(page, current_page_num: int, step: int, before_text: str) -> tuple[bool, int]:
+    candidate_page = current_page_num + max(1, step)
+    next_url = build_page_url(page.url, candidate_page)
+    if next_url and next_url != page.url:
+        try:
+            page.goto(next_url, wait_until="domcontentloaded", timeout=35000)
+            page.wait_for_timeout(1600)
+            after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
+            if after_text and after_text != before_text:
+                return True, candidate_page
+        except Exception:
+            pass
+
     for selector in (
         "button[aria-label*='další' i]",
         "button[aria-label*='next' i]",
@@ -282,16 +332,23 @@ def click_next_page(page) -> bool:
             el = page.locator(selector).first
             if el.is_visible(timeout=800) and el.is_enabled():
                 el.click(timeout=2000)
-                page.wait_for_timeout(1200)
-                return True
+                page.wait_for_timeout(1300)
+                after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
+                if after_text and after_text != before_text:
+                    return True, current_page_num + 1
         except Exception:
             pass
+
     try:
         page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(1200)
-        return True
+        page.wait_for_timeout(1300)
+        after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
+        if after_text and after_text != before_text:
+            return True, current_page_num + 1
     except Exception:
-        return False
+        pass
+
+    return False, current_page_num
 
 
 def supabase_ready() -> bool:
@@ -357,7 +414,11 @@ def main():
         if isinstance(room_payload.get("offers"), list)
         else []
     )
-    remote_sync = room_payload.get("flyer_sync_status") if isinstance(room_payload.get("flyer_sync_status"), dict) else {}
+    remote_sync = (
+        room_payload.get("flyer_sync_status")
+        if isinstance(room_payload.get("flyer_sync_status"), dict)
+        else {}
+    )
     remote_stores = remote_sync.get("stores") if isinstance(remote_sync.get("stores"), dict) else {}
 
     for st_name, st_val in remote_stores.items():
@@ -453,18 +514,18 @@ def main():
 
                 if active_flyer:
                     cur_page_num = int(active_flyer.get("current_page") or 1)
-                    if active_flyer.get("url") and page.url != active_flyer["url"]:
-                        page.goto(active_flyer["url"], wait_until="domcontentloaded", timeout=35000)
-                        page.wait_for_timeout(1500)
+                    saved_url = active_flyer.get("url") or ""
+                    target_page_url = build_page_url(saved_url, cur_page_num) or saved_url
 
-                    # Rychlé posunutí na uloženou stránku v rámci aktuálního běhu
-                    for _ in range(1, cur_page_num):
-                        if not click_next_page(page):
-                            break
+                    if target_page_url and page.url != target_page_url:
+                        page.goto(target_page_url, wait_until="domcontentloaded", timeout=35000)
+                        page.wait_for_timeout(1600)
 
                     pages_scanned_this_run = 0
                     while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN:
                         p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
+                        step = detect_spread_step(p_text)
+
                         time.sleep(PAUSE_BETWEEN_CALLS)
                         offers = extract_page_offers_from_text(
                             store, active_flyer["title"], cur_page_num, p_text
@@ -472,7 +533,7 @@ def main():
                         source_tag = "playwright-text"
 
                         if not offers:
-                            png_bytes = page.screenshot(type="png", full_page=False)
+                            png_bytes = capture_flyer_image(page)
                             time.sleep(PAUSE_BETWEEN_CALLS)
                             offers = extract_page_offers_from_image(
                                 store, active_flyer["title"], cur_page_num, png_bytes
@@ -513,16 +574,16 @@ def main():
 
                         pages_scanned_this_run += 1
                         before_text = p_text[:400]
-                        moved = click_next_page(page)
-                        after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
+                        moved, next_page_num = advance_to_next_page(page, cur_page_num, step, before_text)
 
-                        if not moved or after_text == before_text:
+                        if not moved:
                             if active_flyer["title"] not in completed_flyers:
                                 completed_flyers.append(active_flyer["title"])
                             active_flyer = None
                             break
 
-                        cur_page_num += 1
+                        cur_page_num = next_page_num
+                        active_flyer["url"] = page.url
                         active_flyer["current_page"] = cur_page_num
 
             except Exception as exc:
