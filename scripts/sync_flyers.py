@@ -27,12 +27,12 @@ PRIMARY_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").s
 BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen").strip()
 
 MAX_STORES_PER_RUN = 1
-MAX_PAGES_PER_FLYER_RUN = 14
+MAX_PAGES_PER_FLYER_RUN = 18
 MAX_DETAILS_PER_PAGE = 8
 MAX_OFFERS_PER_PAGE = 35
-MAX_RUN_SECONDS = 240
+MAX_RUN_SECONDS = 300
 MAX_CONSECUTIVE_FAILURES = 3
-PAUSE_BETWEEN_CALLS = 3.0
+PAUSE_BETWEEN_CALLS = 1.2
 PAGE_TEXT_CHARS = 9000
 DETAIL_TEXT_CHARS = 4500
 MAX_IMAGE_WIDTH = 850
@@ -542,6 +542,27 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
     r.raise_for_status()
 
 
+def persist_progress(
+    state: dict,
+    room_payload: dict,
+    existing_offers: list[dict],
+    added_or_updated: int,
+    now_iso: str,
+):
+    state["last_run"] = now_iso
+    state["last_sync_count"] = added_or_updated
+    save_json(STATE_FILE, state)
+
+    room_payload["offers"] = existing_offers
+    room_payload["flyer_sync_status"] = {
+        "last_run": now_iso,
+        "updated_offers": added_or_updated,
+        "stores": state["stores"],
+    }
+    room_payload["updated_at"] = now_iso
+    supabase_upsert_room_row(ROOM_CODE, room_payload, now_iso)
+
+
 def normalize_offer_item(store: str, item: dict, source_tag: str, now_iso: str) -> dict | None:
     name = (item.get("name") or "").strip()
     try:
@@ -745,7 +766,7 @@ def main():
                                     break
                                 try:
                                     page.goto(d_item["url"], wait_until="domcontentloaded", timeout=25000)
-                                    page.wait_for_timeout(900)
+                                    page.wait_for_timeout(800)
                                     d_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
                                     time.sleep(PAUSE_BETWEEN_CALLS)
                                     parsed_d = extract_detail_offer_from_text(store, cur_page_num, idx, d_text)
@@ -758,7 +779,7 @@ def main():
 
                             if page.url != listing_url:
                                 page.goto(listing_url, wait_until="domcontentloaded", timeout=30000)
-                                page.wait_for_timeout(1000)
+                                page.wait_for_timeout(900)
                                 p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
 
                             if len(detail_links) > MAX_DETAILS_PER_PAGE:
@@ -834,6 +855,13 @@ def main():
                             if active_flyer["title"] not in completed_flyers:
                                 completed_flyers.append(active_flyer["title"])
                             active_flyer = None
+                            state["stores"][store] = {
+                                "last_checked": now_iso,
+                                "last_eval": eval_summary,
+                                "completed_flyers": completed_flyers[-30:],
+                                "active_flyer": active_flyer,
+                            }
+                            persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
                             break
 
                         shot_bytes = capture_flyer_image(page)
@@ -847,11 +875,25 @@ def main():
                             print(
                                 f"[{store}] Posun na další stranu u '{active_flyer['title']}' se nepodařil (ponechávám rozpracováno pro další běh)."
                             )
+                            state["stores"][store] = {
+                                "last_checked": now_iso,
+                                "last_eval": eval_summary,
+                                "completed_flyers": completed_flyers[-30:],
+                                "active_flyer": active_flyer,
+                            }
+                            persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
                             break
 
                         cur_page_num = next_page_num
                         active_flyer["url"] = page.url
                         active_flyer["current_page"] = cur_page_num
+                        state["stores"][store] = {
+                            "last_checked": now_iso,
+                            "last_eval": eval_summary,
+                            "completed_flyers": completed_flyers[-30:],
+                            "active_flyer": active_flyer,
+                        }
+                        persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
 
             except Exception as exc:
                 print(f"[{store}] Chyba při procházení: {exc}")
@@ -866,19 +908,7 @@ def main():
 
         browser.close()
 
-    state["last_run"] = now_iso
-    state["last_sync_count"] = added_or_updated
-    save_json(STATE_FILE, state)
-
-    room_payload["offers"] = existing_offers
-    room_payload["flyer_sync_status"] = {
-        "last_run": now_iso,
-        "updated_offers": added_or_updated,
-        "stores": state["stores"],
-    }
-    room_payload["updated_at"] = now_iso
-
-    supabase_upsert_room_row(ROOM_CODE, room_payload, now_iso)
+    persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
     print(
         f"Hotovo. V této dávce: {len(batch_sources)}/{len(sources)}, "
         f"upraveno/přidáno: {added_or_updated} (celkem v nabídce: {len(existing_offers)})"
