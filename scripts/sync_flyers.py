@@ -308,15 +308,38 @@ def capture_flyer_image(page) -> bytes:
     return page.screenshot(type="png", full_page=False)
 
 
-def advance_to_next_page(page, current_page_num: int, step: int, before_text: str) -> tuple[bool, int]:
+def _page_changed(page, before_text: str, before_shot_hash: str, before_url: str) -> bool:
+    after_url = page.url or ""
+    if after_url != before_url:
+        return True
+    after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
+    if after_text and after_text != before_text:
+        return True
+    try:
+        after_shot = capture_flyer_image(page)
+        after_hash = hashlib.md5(after_shot).hexdigest()
+        if after_hash != before_shot_hash:
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def advance_to_next_page(
+    page,
+    current_page_num: int,
+    step: int,
+    before_text: str,
+    before_shot_hash: str,
+) -> tuple[bool, int]:
+    before_url = page.url or ""
     candidate_page = current_page_num + max(1, step)
-    next_url = build_page_url(page.url, candidate_page)
-    if next_url and next_url != page.url:
+    next_url = build_page_url(before_url, candidate_page)
+    if next_url and next_url != before_url:
         try:
             page.goto(next_url, wait_until="domcontentloaded", timeout=35000)
-            page.wait_for_timeout(1600)
-            after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
-            if after_text and after_text != before_text:
+            page.wait_for_timeout(1800)
+            if _page_changed(page, before_text, before_shot_hash, before_url):
                 return True, candidate_page
         except Exception:
             pass
@@ -332,19 +355,17 @@ def advance_to_next_page(page, current_page_num: int, step: int, before_text: st
             el = page.locator(selector).first
             if el.is_visible(timeout=800) and el.is_enabled():
                 el.click(timeout=2000)
-                page.wait_for_timeout(1300)
-                after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
-                if after_text and after_text != before_text:
-                    return True, current_page_num + 1
+                page.wait_for_timeout(1400)
+                if _page_changed(page, before_text, before_shot_hash, before_url):
+                    return True, current_page_num + max(1, step)
         except Exception:
             pass
 
     try:
         page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(1300)
-        after_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()[:400]
-        if after_text and after_text != before_text:
-            return True, current_page_num + 1
+        page.wait_for_timeout(1400)
+        if _page_changed(page, before_text, before_shot_hash, before_url):
+            return True, current_page_num + max(1, step)
     except Exception:
         pass
 
@@ -498,14 +519,15 @@ def main():
 
                         if target_url:
                             page.goto(target_url, wait_until="domcontentloaded", timeout=35000)
-                            page.wait_for_timeout(1800)
+                            page.wait_for_timeout(2000)
                         elif link_txt:
                             try:
                                 page.get_by_text(link_txt, exact=False).first.click(timeout=3000)
-                                page.wait_for_timeout(1800)
+                                page.wait_for_timeout(2000)
                             except Exception:
                                 pass
 
+                        print(f"[{store}] Otevřený cíl letáku '{title}': {page.url}")
                         active_flyer = {
                             "title": title,
                             "url": page.url,
@@ -519,12 +541,14 @@ def main():
 
                     if target_page_url and page.url != target_page_url:
                         page.goto(target_page_url, wait_until="domcontentloaded", timeout=35000)
-                        page.wait_for_timeout(1600)
+                        page.wait_for_timeout(1800)
 
                     pages_scanned_this_run = 0
                     while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN:
                         p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
                         step = detect_spread_step(p_text)
+                        shot_bytes = capture_flyer_image(page)
+                        shot_hash = hashlib.md5(shot_bytes).hexdigest()
 
                         time.sleep(PAUSE_BETWEEN_CALLS)
                         offers = extract_page_offers_from_text(
@@ -533,10 +557,9 @@ def main():
                         source_tag = "playwright-text"
 
                         if not offers:
-                            png_bytes = capture_flyer_image(page)
                             time.sleep(PAUSE_BETWEEN_CALLS)
                             offers = extract_page_offers_from_image(
-                                store, active_flyer["title"], cur_page_num, png_bytes
+                                store, active_flyer["title"], cur_page_num, shot_bytes
                             )
                             source_tag = "playwright-image-fallback"
 
@@ -569,17 +592,19 @@ def main():
                             added_or_updated += 1
 
                         print(
-                            f"[{store}] '{active_flyer['title']}' strana {cur_page_num} ({source_tag}) -> {len(offers)} položek"
+                            f"[{store}] '{active_flyer['title']}' strana {cur_page_num} ({source_tag}) -> {len(offers)} položek | url={page.url}"
                         )
 
                         pages_scanned_this_run += 1
                         before_text = p_text[:400]
-                        moved, next_page_num = advance_to_next_page(page, cur_page_num, step, before_text)
+                        moved, next_page_num = advance_to_next_page(
+                            page, cur_page_num, step, before_text, shot_hash
+                        )
 
                         if not moved:
-                            if active_flyer["title"] not in completed_flyers:
-                                completed_flyers.append(active_flyer["title"])
-                            active_flyer = None
+                            print(
+                                f"[{store}] Posun na další stranu u '{active_flyer['title']}' se nepodařil (ponechávám rozpracováno pro další běh)."
+                            )
                             break
 
                         cur_page_num = next_page_num
