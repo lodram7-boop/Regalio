@@ -2,27 +2,23 @@
   "sources": [
     {
       "store": "Lidl",
-      "page_url": "https://www.lidl.cz/c/akcni-letak/s10008644"
+      "page_url": "https://www.letako.cz/produkty?shop=lidl"
     },
     {
       "store": "Kaufland",
-      "page_url": "https://prodejny.kaufland.cz/letak.html"
+      "page_url": "https://www.letako.cz/produkty?shop=kaufland"
     },
     {
       "store": "Penny",
-      "page_url": "https://www.penny.cz/nabidky/letaky"
+      "page_url": "https://www.letako.cz/produkty?shop=penny"
     },
     {
       "store": "Albert",
-      "page_url": "https://www.albert.cz/aktualni-letaky"
+      "page_url": "https://www.letako.cz/produkty?shop=albert"
     },
     {
       "store": "Billa",
-      "page_url": "https://www.billa.cz/letaky-billa?tab=letaky-billa/velky-letak"
-    },
-    {
-      "store": "Tesco",
-      "page_url": "https://www.itesco.cz/akcni-nabidky/letaky-a-katalogy"
+      "page_url": "https://www.letako.cz/produkty?shop=billa"
     }
   ]
 }
