@@ -28,7 +28,8 @@ BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen")
 
 MAX_STORES_PER_RUN = 1
 MAX_PAGES_PER_FLYER_RUN = 18
-MAX_RUN_SECONDS = 240  # pojistka cca 4 minuty na běh
+MAX_OFFERS_PER_PAGE = 35
+MAX_RUN_SECONDS = 240
 MAX_CONSECUTIVE_FAILURES = 3
 PAUSE_BETWEEN_CALLS = 3.0
 PAGE_TEXT_CHARS = 9000
@@ -299,12 +300,10 @@ def build_page_url(current_url: str, target_page: int) -> str | None:
         return None
     parsed = urlparse(current_url)
 
-    # 1. Varianta /page/{n} v cestě URL (např. Lidl prohlížeč letáků)
     new_path, count = re.subn(r"(/page/)\d+(?=/|$)", rf"\g<1>{target_page}", parsed.path, count=1)
     if count > 0:
         return urlunparse(parsed._replace(path=new_path))
 
-    # 2. Varianta query parametru ?page=N (např. letako.cz/produkty?shop=kaufland&page=2)
     params = dict(parse_qsl(parsed.query, keep_blank_values=True))
     if "page" in params or "shop" in params or "/produkty" in parsed.path:
         if target_page <= 1 and "page" not in params:
@@ -461,6 +460,7 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
 
 
 def main():
+    started_at = time.monotonic()
     now_iso = datetime.now(timezone.utc).isoformat()
     sources = load_json(SOURCES_FILE, {"sources": []}).get("sources", [])
     state = load_json(STATE_FILE, {"last_run": None, "stores": {}})
@@ -512,6 +512,10 @@ def main():
         page = context.new_page()
 
         for src in batch_sources:
+            if time.monotonic() - started_at > MAX_RUN_SECONDS:
+                print("[Limit] Dosažen časový limit běhu před zpracováním dalšího obchodu.")
+                break
+
             store = src.get("store", "Obchod")
             page_url = src.get("page_url", "")
             store_state = state["stores"].get(store, {})
@@ -589,7 +593,13 @@ def main():
                         page.wait_for_timeout(1200)
 
                     pages_scanned_this_run = 0
+                    consecutive_failures = 0
+
                     while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN:
+                        if time.monotonic() - started_at > MAX_RUN_SECONDS:
+                            print(f"[{store}] Dosažen časový limit během procházení na straně {cur_page_num}.")
+                            break
+
                         p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
                         step = detect_spread_step(p_text)
                         shot_bytes = None
@@ -597,11 +607,14 @@ def main():
 
                         offers = []
                         source_tag = "playwright-text"
+                        extraction_ok = False
+
                         try:
                             time.sleep(PAUSE_BETWEEN_CALLS)
                             offers = extract_page_offers_from_text(
                                 store, active_flyer["title"], cur_page_num, p_text
                             )
+                            extraction_ok = True
                         except Exception as texc:
                             print(f"[{store}] Strana {cur_page_num} text selhal: {texc}")
 
@@ -614,9 +627,21 @@ def main():
                                 offers = extract_page_offers_from_image(
                                     store, active_flyer["title"], cur_page_num, shot_bytes
                                 )
+                                extraction_ok = True
                             except Exception as iexc:
                                 print(f"[{store}] Strana {cur_page_num} obrázek selhal: {iexc}")
                                 offers = []
+
+                        if extraction_ok:
+                            consecutive_failures = 0
+                        else:
+                            consecutive_failures += 1
+                            if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                                print(
+                                    f"[{store}] {consecutive_failures}× po sobě selhala extrakce, "
+                                    f"ukončuji dávku na straně {cur_page_num}."
+                                )
+                                break
 
                         for item in offers[:MAX_OFFERS_PER_PAGE]:
                             name = (item.get("name") or "").strip()
