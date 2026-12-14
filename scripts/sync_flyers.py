@@ -7,7 +7,7 @@ import re
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urljoin, urlparse, urlunparse
+from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
 import requests
 from PIL import Image
@@ -28,9 +28,9 @@ BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen")
 
 MAX_STORES_PER_RUN = 1
 MAX_PAGES_PER_FLYER_RUN = 6
-MAX_OFFERS_PER_PAGE = 25
+MAX_OFFERS_PER_PAGE = 35
 PAUSE_BETWEEN_CALLS = 3.0
-PAGE_TEXT_CHARS = 7000
+PAGE_TEXT_CHARS = 9000
 MAX_IMAGE_WIDTH = 850
 IMAGE_JPEG_QUALITY = 72
 GEMINI_TIMEOUT = 40
@@ -57,6 +57,7 @@ KEYWORD_PLACEHOLDERS = [
 FLYER_CONTAINER_SELECTORS = [
     ".page__wrapper",
     ".sheet__list",
+    "[class*='product-listing' i]",
     "[class*='flyer-viewer' i]",
     "[class*='leaflet-viewer' i]",
     "[class*='brochure-viewer' i]",
@@ -151,15 +152,16 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
     active = store_state.get("active_flyer")
     prompt = (
         f"Obchod: {store}. Čas UTC: {now_iso}.\n"
-        f"Již dokončené letáky: {json.dumps(completed, ensure_ascii=False)}\n"
-        f"Rozpracovaný leták: {json.dumps(active, ensure_ascii=False)}\n"
-        f"Nalezené odkazy na rozcestníku: {json.dumps(links[:30], ensure_ascii=False)}\n"
-        f"Text rozcestníku:\n{overview_text[:5000]}\n\n"
-        "Vyhodnoť, zda je k dispozici nový nebo rozpracovaný leták, který ještě není dokončen.\n"
+        f"Již dokončené zdroje/letáky: {json.dumps(completed, ensure_ascii=False)}\n"
+        f"Rozpracovaný zdroj/leták: {json.dumps(active, ensure_ascii=False)}\n"
+        f"Nalezené odkazy na stránce: {json.dumps(links[:30], ensure_ascii=False)}\n"
+        f"Text stránky:\n{overview_text[:5000]}\n\n"
+        "Vyhodnoť, zda je k dispozici nový nebo rozpracovaný katalog/leták pro tento obchod, který ještě není dokončen.\n"
+        "Pokud je na stránce seznam akčních produktů nebo aktuální leták obchodu (např. na Letáko.cz nebo webu obchodu), vrať has_new_flyer=true.\n"
         "Vrať objekt:\n"
-        "- has_new_flyer (bool): true pokud je nový nebo rozpracovaný leták k otevření\n"
-        "- flyer_title (string|null): název a období platnosti letáku\n"
-        "- flyer_url (string|null): nejpřesnější URL z nalezených odkazů (nebo null, pokud se kliká na kartě)\n"
+        "- has_new_flyer (bool): true pokud je nový nebo rozpracovaný leták/katalog k procházení\n"
+        "- flyer_title (string|null): název a období platnosti letáku nebo katalogu\n"
+        "- flyer_url (string|null): nejpřesnější URL z nalezených odkazů (nebo null, pokud už jsme přímo na správné stránce)\n"
         "- link_text (string|null): text/popis karty nebo odkazu na stránce pro kliknutí\n"
         "- estimated_next_flyer_date (string|null): YYYY-MM-DD nebo null\n"
         "- reason (string): stručné české shrnutí"
@@ -181,15 +183,15 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
 
 def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, page_text: str) -> list[dict]:
     prompt = (
-        f"Obchod: {store}, leták: {flyer_title}, strana {page_no}.\n"
+        f"Obchod: {store}, zdroj/leták: {flyer_title}, strana {page_no}.\n"
         f"Text strany:\n{page_text[:PAGE_TEXT_CHARS]}\n\n"
-        f"Vytáhni max {MAX_OFFERS_PER_PAGE} akčních položek s cenou (pokud v textu žádné nejsou, vrať []):\n"
+        f"Vytáhni max {MAX_OFFERS_PER_PAGE} akčních položek s cenou pro obchod {store} (pokud v textu žádné nejsou, vrať []):\n"
         "- name: název produktu\n"
         "- brand: značka produktu nebo null\n"
-        "- price: cena jako číslo v Kč\n"
+        "- price: cena jako číslo v Kč (např. 'od 34,90 Kč' -> 34.9)\n"
         "- unit_label: balení/jednotka (např. '250 g', '1 kg', '1 l', '1 ks')\n"
         "- category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
-        "- valid_to: datum konce platnosti letáku/akce (YYYY-MM-DD) nebo null"
+        "- valid_to: datum konce platnosti akce/letáku (YYYY-MM-DD) nebo null"
     )
     schema = {
         "type": "ARRAY",
@@ -206,13 +208,13 @@ def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, pa
             "required": ["name", "price"],
         },
     }
-    return call_gemini([{"text": prompt}], schema, allow_backup=False, phase=f"page-{page_no}-text")
+    return call_gemini([{"text": prompt}], schema, allow_backup=True, phase=f"page-{page_no}-text")
 
 
 def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, jpeg_bytes: bytes) -> list[dict]:
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     prompt = (
-        f"Obchod: {store}, leták: {flyer_title}, strana {page_no} (v textu nebyly nalezeny položky). "
+        f"Obchod: {store}, zdroj/leták: {flyer_title}, strana {page_no} (v textu nebyly nalezeny položky). "
         f"Vytáhni max {MAX_OFFERS_PER_PAGE} akčních položek s cenou:\n"
         "- name: název produktu\n"
         "- brand: značka produktu nebo null\n"
@@ -242,7 +244,7 @@ def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, j
             {"inline_data": {"mime_type": "image/jpeg", "data": b64}},
         ],
         schema,
-        allow_backup=False,
+        allow_backup=True,
         phase=f"page-{page_no}-image",
     )
 
@@ -295,10 +297,21 @@ def build_page_url(current_url: str, target_page: int) -> str | None:
     if not current_url:
         return None
     parsed = urlparse(current_url)
+
+    # 1. Varianta /page/{n} v cestě URL (např. Lidl prohlížeč letáků)
     new_path, count = re.subn(r"(/page/)\d+(?=/|$)", rf"\g<1>{target_page}", parsed.path, count=1)
-    if count == 0:
-        return None
-    return urlunparse(parsed._replace(path=new_path))
+    if count > 0:
+        return urlunparse(parsed._replace(path=new_path))
+
+    # 2. Varianta query parametru ?page=N (např. letako.cz/produkty?shop=kaufland&page=2)
+    params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    if "page" in params or "shop" in params or "/produkty" in parsed.path:
+        if target_page <= 1 and "page" not in params:
+            return current_url
+        params["page"] = str(target_page)
+        return urlunparse(parsed._replace(query=urlencode(params)))
+
+    return None
 
 
 def detect_spread_step(body_text: str) -> int:
@@ -308,6 +321,15 @@ def detect_spread_step(body_text: str) -> int:
         if end_p > start_p:
             return max(1, end_p - start_p + 1)
     return 1
+
+
+def reached_catalog_end(body_text: str) -> bool:
+    m = re.search(r"(\d+)\s+produkt[ůu]\s+z\s+(\d+)", body_text or "", flags=re.I)
+    if m:
+        seen, total = int(m.group(1)), int(m.group(2))
+        if total > 0 and seen >= total:
+            return True
+    return False
 
 
 def capture_flyer_image(page) -> bytes:
@@ -362,6 +384,7 @@ def advance_to_next_page(
             pass
 
     for selector in (
+        "a.product-listing__page",
         "button[aria-label*='další' i]",
         "button[aria-label*='next' i]",
         "a[aria-label*='další' i]",
@@ -532,20 +555,20 @@ def main():
 
                         if decision.get("has_new_flyer"):
                             title = (decision.get("flyer_title") or f"{store} leták").strip()
-                            target_url = decision.get("flyer_url")
+                            target_url = decision.get("flyer_url") or page_url
                             link_txt = (decision.get("link_text") or "").strip()
 
-                            if target_url:
+                            if target_url and target_url != page.url:
                                 page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
                                 page.wait_for_timeout(1400)
-                            elif link_txt:
+                            elif link_txt and "/produkty" not in page.url:
                                 try:
                                     page.get_by_text(link_txt, exact=False).first.click(timeout=2500)
                                     page.wait_for_timeout(1400)
                                 except Exception:
                                     pass
 
-                            print(f"[{store}] Otevřený cíl letáku '{title}': {page.url}")
+                            print(f"[{store}] Otevřený cíl letáku/katalogu '{title}': {page.url}")
                             active_flyer = {
                                 "title": title,
                                 "url": page.url,
@@ -557,7 +580,7 @@ def main():
 
                 if active_flyer:
                     cur_page_num = int(active_flyer.get("current_page") or 1)
-                    saved_url = active_flyer.get("url") or ""
+                    saved_url = active_flyer.get("url") or page_url
                     target_page_url = build_page_url(saved_url, cur_page_num) or saved_url
 
                     if target_page_url and page.url != target_page_url:
@@ -568,8 +591,8 @@ def main():
                     while pages_scanned_this_run < MAX_PAGES_PER_FLYER_RUN:
                         p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
                         step = detect_spread_step(p_text)
-                        shot_bytes = capture_flyer_image(page)
-                        shot_hash = hashlib.md5(shot_bytes).hexdigest()
+                        shot_bytes = None
+                        shot_hash = ""
 
                         offers = []
                         source_tag = "playwright-text"
@@ -582,6 +605,8 @@ def main():
                             print(f"[{store}] Strana {cur_page_num} text selhal: {texc}")
 
                         if not offers:
+                            shot_bytes = capture_flyer_image(page)
+                            shot_hash = hashlib.md5(shot_bytes).hexdigest()
                             source_tag = "playwright-image-fallback"
                             try:
                                 time.sleep(PAUSE_BETWEEN_CALLS)
@@ -625,6 +650,18 @@ def main():
                         )
 
                         pages_scanned_this_run += 1
+
+                        if reached_catalog_end(p_text):
+                            print(f"[{store}] Dosažen konec katalogu u '{active_flyer['title']}'.")
+                            if active_flyer["title"] not in completed_flyers:
+                                completed_flyers.append(active_flyer["title"])
+                            active_flyer = None
+                            break
+
+                        if not shot_hash:
+                            shot_bytes = capture_flyer_image(page)
+                            shot_hash = hashlib.md5(shot_bytes).hexdigest()
+
                         before_text = p_text[:400]
                         moved, next_page_num = advance_to_next_page(
                             page, cur_page_num, step, before_text, shot_hash
