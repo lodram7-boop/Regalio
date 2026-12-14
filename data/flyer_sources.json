@@ -2,45 +2,27 @@
   "sources": [
     {
       "store": "Lidl",
-      "page_url": "https://www.kupi.cz/letaky/lidl",
-      "fallback_urls": [
-        "https://www.lidl.cz/c/akcni-letak/s10008644"
-      ]
+      "page_url": "https://www.lidl.cz/c/akcni-letak/s10008644"
     },
     {
       "store": "Kaufland",
-      "page_url": "https://www.kupi.cz/letaky/kaufland",
-      "fallback_urls": [
-        "https://prodejny.kaufland.cz/letak.html"
-      ]
+      "page_url": "https://prodejny.kaufland.cz/letak.html"
     },
     {
       "store": "Penny",
-      "page_url": "https://www.kupi.cz/letaky/penny-market",
-      "fallback_urls": [
-        "https://www.penny.cz/nabidky/letaky"
-      ]
+      "page_url": "https://www.penny.cz/nabidky/letaky"
     },
     {
       "store": "Albert",
-      "page_url": "https://www.albert.cz/aktualni-letaky",
-      "fallback_urls": [
-        "https://www.kupi.cz/letaky/albert"
-      ]
+      "page_url": "https://www.albert.cz/aktualni-letaky"
     },
     {
       "store": "Billa",
-      "page_url": "https://www.kupi.cz/letaky/billa",
-      "fallback_urls": [
-        "https://www.billa.cz/letaky-billa?tab=letaky-billa/velky-letak"
-      ]
+      "page_url": "https://www.billa.cz/letaky-billa?tab=letaky-billa/velky-letak"
     },
     {
       "store": "Tesco",
-      "page_url": "https://www.kupi.cz/letaky/tesco",
-      "fallback_urls": [
-        "https://www.itesco.cz/akcni-nabidky/letaky-a-katalogy"
-      ]
+      "page_url": "https://www.itesco.cz/akcni-nabidky/letaky-a-katalogy"
     }
   ]
 }
