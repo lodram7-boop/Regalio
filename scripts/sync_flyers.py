@@ -27,12 +27,14 @@ PRIMARY_GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").s
 BACKUP_GEMINI_MODEL = os.environ.get("GEMINI_BACKUP_MODEL", "gemini-4-hydrogen").strip()
 
 MAX_STORES_PER_RUN = 1
-MAX_PAGES_PER_FLYER_RUN = 18
+MAX_PAGES_PER_FLYER_RUN = 14
+MAX_DETAILS_PER_PAGE = 8
 MAX_OFFERS_PER_PAGE = 35
 MAX_RUN_SECONDS = 240
 MAX_CONSECUTIVE_FAILURES = 3
 PAUSE_BETWEEN_CALLS = 3.0
 PAGE_TEXT_CHARS = 9000
+DETAIL_TEXT_CHARS = 4500
 MAX_IMAGE_WIDTH = 850
 IMAGE_JPEG_QUALITY = 72
 GEMINI_TIMEOUT = 40
@@ -183,6 +185,35 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
     return call_gemini([{"text": prompt}], schema, allow_backup=True, phase="pick_new_flyer")
 
 
+def extract_detail_offer_from_text(store: str, page_no: int, idx: int, detail_text: str) -> dict | None:
+    prompt = (
+        f"Obchod: {store}, strana katalogu {page_no}, detail položky #{idx}.\n"
+        f"Text stránky detailu produktu:\n{detail_text[:DETAIL_TEXT_CHARS]}\n\n"
+        "Vytáhni akční položku s cenou pro obchod {store} (pokud není k dispozici, vrať null):\n"
+        "- name: přesný název produktu\n"
+        "- brand: značka produktu nebo null\n"
+        "- price: cena jako číslo v Kč (např. '39,90 Kč' -> 39.9)\n"
+        "- unit_label: balení nebo jednotka (např. '1000 g', '250 g', '1 kg', '1 l', '1 ks')\n"
+        "- category: jedna z hodnot 'mléčné', 'maso', 'pečivo', 'ovoce-zelenina', 'trvanlivé', 'nápoje', 'drogerie'\n"
+        "- valid_to: datum konce platnosti akce (YYYY-MM-DD) nebo null"
+    )
+    schema = {
+        "type": "OBJECT",
+        "nullable": True,
+        "properties": {
+            "name": {"type": "STRING"},
+            "brand": {"type": "STRING", "nullable": True},
+            "price": {"type": "NUMBER"},
+            "unit_label": {"type": "STRING"},
+            "category": {"type": "STRING"},
+            "valid_to": {"type": "STRING", "nullable": True},
+        },
+        "required": ["name", "price"],
+    }
+    res = call_gemini([{"text": prompt}], schema, allow_backup=True, phase=f"page-{page_no}-detail-{idx}")
+    return res if isinstance(res, dict) and res.get("name") else None
+
+
 def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, page_text: str) -> list[dict]:
     prompt = (
         f"Obchod: {store}, zdroj/leták: {flyer_title}, strana {page_no}.\n"
@@ -293,6 +324,45 @@ def dismiss_cookies(page):
                 return
         except Exception:
             pass
+
+
+def is_catalog_listing_url(url: str) -> bool:
+    if not url:
+        return False
+    parsed = urlparse(url)
+    params = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    return "/produkty" in parsed.path or "shop" in params
+
+
+def collect_detail_links(page, base_url: str) -> list[dict]:
+    raw = page.eval_on_selector_all(
+        "a.product-listing-row__detail-link[href], a[data-product-listing-detail-link][href]",
+        """els => els.map(el => {
+            const row = el.closest('[class*="product-listing-row"]') || el.parentElement;
+            const rowText = row ? (row.innerText || '').trim().replace(/\\s+/g, ' ') : (el.innerText || '').trim();
+            return {
+                href: el.getAttribute('href') || '',
+                title: (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120),
+                row_text: rowText.slice(0, 240)
+            };
+        })""",
+    )
+    seen = set()
+    out = []
+    for item in raw or []:
+        href = (item.get("href") or "").strip()
+        if not href:
+            continue
+        full_url = urljoin(base_url, href)
+        if full_url in seen:
+            continue
+        seen.add(full_url)
+        out.append({
+            "url": full_url,
+            "title": (item.get("title") or "").strip(),
+            "row_text": (item.get("row_text") or "").strip(),
+        })
+    return out
 
 
 def build_page_url(current_url: str, target_page: int) -> str | None:
@@ -459,6 +529,33 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
     r.raise_for_status()
 
 
+def normalize_offer_item(store: str, item: dict, source_tag: str, now_iso: str) -> dict | None:
+    name = (item.get("name") or "").strip()
+    try:
+        price = float(item.get("price") or 0)
+    except (TypeError, ValueError):
+        price = 0.0
+    if not name or price <= 0:
+        return None
+    brand = (item.get("brand") or "").strip() or None
+    unit_label = (item.get("unit_label") or "1 ks").strip()
+    category = (item.get("category") or "trvanlivé").strip()
+    offer_id = build_offer_id(store, name, unit_label)
+    return {
+        "id": offer_id,
+        "store": store,
+        "name": name,
+        "brand": brand,
+        "price": price,
+        "unit_label": unit_label,
+        "category": category,
+        "valid_to": item.get("valid_to"),
+        "image_url": resolve_illustration_url(name, category),
+        "source": source_tag,
+        "updated_at": now_iso,
+    }
+
+
 def main():
     started_at = time.monotonic()
     now_iso = datetime.now(timezone.utc).isoformat()
@@ -533,21 +630,33 @@ def main():
                 page.wait_for_timeout(1200)
                 dismiss_cookies(page)
 
-                overview_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
-                raw_links = page.eval_on_selector_all(
-                    "a[href]",
-                    """els => els.slice(0, 80).map(e => ({
-                        text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120),
-                        href: e.getAttribute('href') || ''
-                    }))""",
-                )
-                links = [
-                    {"text": item["text"], "href": urljoin(page_url, item["href"])}
-                    for item in (raw_links or [])
-                    if item.get("href")
-                ]
+                if not active_flyer and is_catalog_listing_url(page.url):
+                    active_flyer = {
+                        "title": f"{store} – akční produkty",
+                        "url": page.url,
+                        "current_page": 1,
+                    }
+                    eval_summary = {
+                        "new_flyer_detected": True,
+                        "estimated_next_flyer_date": None,
+                        "reason": f"Katalog akčního zboží pro {store}",
+                    }
+                    print(f"[{store}] Přímý katalog zboží: {page.url}")
 
                 if not active_flyer:
+                    overview_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
+                    raw_links = page.eval_on_selector_all(
+                        "a[href]",
+                        """els => els.slice(0, 80).map(e => ({
+                            text: (e.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 120),
+                            href: e.getAttribute('href') || ''
+                        }))""",
+                    )
+                    links = [
+                        {"text": item["text"], "href": urljoin(page_url, item["href"])}
+                        for item in (raw_links or [])
+                        if item.get("href")
+                    ]
                     try:
                         time.sleep(PAUSE_BETWEEN_CALLS)
                         decision = pick_new_flyer(store, overview_text, links, store_state, now_iso)
@@ -600,37 +709,80 @@ def main():
                             print(f"[{store}] Dosažen časový limit během procházení na straně {cur_page_num}.")
                             break
 
+                        listing_url = page.url
                         p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
                         step = detect_spread_step(p_text)
-                        shot_bytes = None
-                        shot_hash = ""
+                        detail_links = collect_detail_links(page, listing_url)
 
-                        offers = []
-                        source_tag = "playwright-text"
+                        page_offers = []
+                        source_tag = "playwright-detail+list"
                         extraction_ok = False
+                        details_read = 0
 
-                        try:
-                            time.sleep(PAUSE_BETWEEN_CALLS)
-                            offers = extract_page_offers_from_text(
-                                store, active_flyer["title"], cur_page_num, p_text
-                            )
-                            extraction_ok = True
-                        except Exception as texc:
-                            print(f"[{store}] Strana {cur_page_num} text selhal: {texc}")
+                        if detail_links:
+                            for idx, d_item in enumerate(detail_links[:MAX_DETAILS_PER_PAGE], start=1):
+                                if time.monotonic() - started_at > MAX_RUN_SECONDS - 15:
+                                    break
+                                try:
+                                    page.goto(d_item["url"], wait_until="domcontentloaded", timeout=25000)
+                                    page.wait_for_timeout(900)
+                                    d_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
+                                    time.sleep(PAUSE_BETWEEN_CALLS)
+                                    parsed_d = extract_detail_offer_from_text(store, cur_page_num, idx, d_text)
+                                    if parsed_d:
+                                        page_offers.append(parsed_d)
+                                        details_read += 1
+                                        extraction_ok = True
+                                except Exception as dexc:
+                                    print(f"[{store}] Strana {cur_page_num} detail #{idx} selhal: {dexc}")
 
-                        if not offers:
-                            shot_bytes = capture_flyer_image(page)
-                            shot_hash = hashlib.md5(shot_bytes).hexdigest()
-                            source_tag = "playwright-image-fallback"
+                            # Vrátíme se zpět na stránku seznamu
+                            if page.url != listing_url:
+                                page.goto(listing_url, wait_until="domcontentloaded", timeout=30000)
+                                page.wait_for_timeout(1000)
+                                p_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
+
+                            # Doplníme zbylé položky ze seznamu, pokud jich bylo víc než MAX_DETAILS_PER_PAGE
+                            if len(detail_links) > MAX_DETAILS_PER_PAGE:
+                                try:
+                                    time.sleep(PAUSE_BETWEEN_CALLS)
+                                    list_offers = extract_page_offers_from_text(
+                                        store, active_flyer["title"], cur_page_num, p_text
+                                    )
+                                    existing_names = {
+                                        (o.get("name") or "").strip().lower() for o in page_offers
+                                    }
+                                    for lo in list_offers:
+                                        lname = (lo.get("name") or "").strip().lower()
+                                        if lname and lname not in existing_names:
+                                            page_offers.append(lo)
+                                            existing_names.add(lname)
+                                    extraction_ok = True
+                                except Exception as lexc:
+                                    print(f"[{store}] Strana {cur_page_num} zbytek seznamu selhal: {lexc}")
+                        else:
+                            source_tag = "playwright-text"
                             try:
                                 time.sleep(PAUSE_BETWEEN_CALLS)
-                                offers = extract_page_offers_from_image(
-                                    store, active_flyer["title"], cur_page_num, shot_bytes
+                                page_offers = extract_page_offers_from_text(
+                                    store, active_flyer["title"], cur_page_num, p_text
                                 )
                                 extraction_ok = True
-                            except Exception as iexc:
-                                print(f"[{store}] Strana {cur_page_num} obrázek selhal: {iexc}")
-                                offers = []
+                            except Exception as texc:
+                                print(f"[{store}] Strana {cur_page_num} text selhal: {texc}")
+
+                            if not page_offers:
+                                shot_bytes = capture_flyer_image(page)
+                                source_tag = "playwright-image-fallback"
+                                try:
+                                    time.sleep(PAUSE_BETWEEN_CALLS)
+                                    page_offers = extract_page_offers_from_image(
+                                        store, active_flyer["title"], cur_page_num, shot_bytes
+                                    )
+                                    extraction_ok = True
+                                except Exception as iexc:
+                                    print(f"[{store}] Strana {cur_page_num} obrázek selhal: {iexc}")
+                                    page_offers = []
 
                         if extraction_ok:
                             consecutive_failures = 0
@@ -643,36 +795,18 @@ def main():
                                 )
                                 break
 
-                        for item in offers[:MAX_OFFERS_PER_PAGE]:
-                            name = (item.get("name") or "").strip()
-                            try:
-                                price = float(item.get("price") or 0)
-                            except (TypeError, ValueError):
-                                price = 0.0
-                            if not name or price <= 0:
+                        saved_on_page = 0
+                        for item in page_offers[:MAX_OFFERS_PER_PAGE]:
+                            offer_obj = normalize_offer_item(store, item, source_tag, now_iso)
+                            if not offer_obj:
                                 continue
-                            brand = (item.get("brand") or "").strip() or None
-                            unit_label = (item.get("unit_label") or "1 ks").strip()
-                            category = (item.get("category") or "trvanlivé").strip()
-                            offer_id = build_offer_id(store, name, unit_label)
-                            offer_obj = {
-                                "id": offer_id,
-                                "store": store,
-                                "name": name,
-                                "brand": brand,
-                                "price": price,
-                                "unit_label": unit_label,
-                                "category": category,
-                                "valid_to": item.get("valid_to"),
-                                "image_url": resolve_illustration_url(name, category),
-                                "source": source_tag,
-                                "updated_at": now_iso,
-                            }
                             existing_offers = upsert_offer(existing_offers, offer_obj)
                             added_or_updated += 1
+                            saved_on_page += 1
 
                         print(
-                            f"[{store}] '{active_flyer['title']}' strana {cur_page_num} ({source_tag}) -> {len(offers)} položek | url={page.url}"
+                            f"[{store}] '{active_flyer['title']}' strana {cur_page_num} ({source_tag}, detaily: {details_read}) "
+                            f"-> {saved_on_page} položek | url={page.url}"
                         )
 
                         pages_scanned_this_run += 1
@@ -684,10 +818,8 @@ def main():
                             active_flyer = None
                             break
 
-                        if not shot_hash:
-                            shot_bytes = capture_flyer_image(page)
-                            shot_hash = hashlib.md5(shot_bytes).hexdigest()
-
+                        shot_bytes = capture_flyer_image(page)
+                        shot_hash = hashlib.md5(shot_bytes).hexdigest()
                         before_text = p_text[:400]
                         moved, next_page_num = advance_to_next_page(
                             page, cur_page_num, step, before_text, shot_hash
