@@ -1662,28 +1662,43 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
         }).catch(function () {});
       }
 
- function pushRoomToSupabase(notify) {
+function pushRoomToSupabase(notify) {
         var targetRoom = state.roomCode || DEFAULT_ROOM;
-        var roomPayload = Object.assign({
-          products: state.products,
-          cart: state.cart,
-          budget: state.budget,
-          familyList: state.familyList,
-          priceWatches: state.priceWatches,
-          updatedAt: new Date().toISOString()
-        }, targetRoom === DEFAULT_ROOM ? {
-          offers: state.rawScrapedOffers || [],
-          flyer_sync_status: state.rawFlyerSyncStatus || undefined
-        } : {});
-
-        return sbFetch('regalio_rooms?on_conflict=room_code', {
-          method: 'POST',
-          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-          body: JSON.stringify([{
-            room_code: targetRoom,
-            payload: roomPayload,
-            updated_at: new Date().toISOString()
-          }])
+        return sbFetch('regalio_rooms?room_code=eq.' + encodeURIComponent(targetRoom) + '&select=payload', {
+          method: 'GET'
+        }).then(function (r) {
+          return r.ok ? r.json() : [];
+        }).catch(function () {
+          return [];
+        }).then(function (rows) {
+          var serverPayload = (Array.isArray(rows) && rows.length && rows[0].payload && typeof rows[0].payload === 'object')
+            ? rows[0].payload
+            : {};
+          var roomPayload = Object.assign({}, serverPayload, {
+            cart: state.cart,
+            budget: state.budget,
+            familyList: state.familyList,
+            priceWatches: state.priceWatches,
+            updatedAt: new Date().toISOString()
+          });
+          if (Array.isArray(state.products) && state.products.length) {
+            roomPayload.products = state.products;
+          }
+          if (Array.isArray(state.rawScrapedOffers) && state.rawScrapedOffers.length) {
+            roomPayload.offers = state.rawScrapedOffers;
+          }
+          if (state.rawFlyerSyncStatus) {
+            roomPayload.flyer_sync_status = state.rawFlyerSyncStatus;
+          }
+          return sbFetch('regalio_rooms?on_conflict=room_code', {
+            method: 'POST',
+            headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+            body: JSON.stringify([{
+              room_code: targetRoom,
+              payload: roomPayload,
+              updated_at: new Date().toISOString()
+            }])
+          });
         }).then(function (res) {
           if (!res.ok) throw new Error('HTTP ' + res.status);
           state.cloudLastText = 'Uloženo v Supabase (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
