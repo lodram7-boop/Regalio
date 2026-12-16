@@ -1568,7 +1568,21 @@ function getProductStats(product) {
       // 4. STAV APLIKACE & SUPABASE KONFIGURACE
       // =======================================================================
 var LS_CATALOG_CACHE = 'regalio_catalog_cache_v1';
-  var DEMO_BLOCKED_IDS = { p_maslo: true, p_banany: true, f1: true, f2: true };
+ var DEMO_BLOCKED_IDS = {
+    p_maslo: true,
+    p_banany: true,
+    p_losos: true,
+    p_mleko: true,
+    p_chleb: true,
+    p_tvaroh: true,
+    p_kava: true,
+    p_olej: true,
+    p_kure: true,
+    p_vejce: true,
+    p_rajcata: true,
+    f1: true,
+    f2: true
+  };
 
   var rawSession = safeGetJSON(LS_SESSION, null);
   var validSession = (rawSession && rawSession.username) ? rawSession : null;
@@ -1840,10 +1854,20 @@ function pushRoomToSupabase(notify) {
           state.cloudLastText = 'Připojeno k Supabase (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
 
           var mergedProducts = [];
-if (Array.isArray(sharedRows) && sharedRows.length && sharedRows[0].payload) {
+var cleanedDemoFromDb = false;
+
+      if (Array.isArray(sharedRows) && sharedRows.length && sharedRows[0].payload) {
         var mergedProducts = [];
         var sp = sharedRows[0].payload;
-        if (Array.isArray(sp.products) && sp.products.length) mergedProducts = sp.products.slice();
+        if (Array.isArray(sp.products) && sp.products.length) {
+          mergedProducts = sp.products.filter(function (p) {
+            if (p && DEMO_BLOCKED_IDS[p.id]) {
+              cleanedDemoFromDb = true;
+              return false;
+            }
+            return true;
+          });
+        }
         if (Array.isArray(sp.offers)) {
           state.rawScrapedOffers = sp.offers;
           if (sp.offers.length) {
@@ -1858,15 +1882,40 @@ if (Array.isArray(sharedRows) && sharedRows.length && sharedRows[0].payload) {
         state.cloudLastText = 'Offline režim (načteno z paměti zařízení)';
         rebuildProductIndex(state.products);
       }
-          if (Array.isArray(userRows) && userRows.length && userRows[0].payload) {
-            var up = userRows[0].payload;
-            if (Array.isArray(up.cart)) state.cart = up.cart;
-            if (Array.isArray(up.familyList)) state.familyList = up.familyList;
-            if (Array.isArray(up.priceWatches)) state.priceWatches = up.priceWatches;
-            if (typeof up.budget === 'number') state.budget = up.budget;
-          }
 
-          persistAll(false);
+      if (Array.isArray(userRows) && userRows.length && userRows[0].payload) {
+        var up = userRows[0].payload;
+        if (Array.isArray(up.cart)) {
+          state.cart = up.cart.filter(function (ci) {
+            if (!ci || DEMO_BLOCKED_IDS[ci.productId] || !getProductById(ci.productId)) {
+              cleanedDemoFromDb = true;
+              return false;
+            }
+            return true;
+          });
+        }
+        if (Array.isArray(up.familyList)) {
+          state.familyList = up.familyList.filter(function (fi) {
+            if (!fi || DEMO_BLOCKED_IDS[fi.id]) {
+              cleanedDemoFromDb = true;
+              return false;
+            }
+            return true;
+          });
+        }
+        if (Array.isArray(up.priceWatches)) {
+          state.priceWatches = up.priceWatches.filter(function (wi) {
+            if (!wi || DEMO_BLOCKED_IDS[wi.productId] || !getProductById(wi.productId)) {
+              cleanedDemoFromDb = true;
+              return false;
+            }
+            return true;
+          });
+        }
+        if (typeof up.budget === 'number') state.budget = up.budget;
+      }
+
+      persistAll(cleanedDemoFromDb);
           render();
           if (showMsg) showToast('Společný katalog i data místnosti načteny ze Supabase');
         }).catch(function () {
