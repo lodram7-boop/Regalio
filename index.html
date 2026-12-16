@@ -1468,8 +1468,38 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
           }
         });
 
-        return list;
+        return rebuildProductIndex(list);
       }
+      
+      function rebuildProductIndex(productsList) {
+  var map = new Map();
+  var list = Array.isArray(productsList) ? productsList : [];
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i];
+    if (!p) continue;
+    p._stats = computeProductStatsRaw(p);
+    if (p.id != null) {
+      map.set(String(p.id), p);
+    }
+  }
+  state.productsById = map;
+  return list;
+}
+
+function getProductById(productId) {
+  if (productId == null) return null;
+  var key = String(productId);
+  if (state.productsById instanceof Map && state.productsById.has(key)) {
+    return state.productsById.get(key);
+  }
+  var found = (state.products || []).find(function (p) {
+    return String(p.id) === key;
+  }) || null;
+  if (found && state.productsById instanceof Map) {
+    state.productsById.set(key, found);
+  }
+  return found;
+}
       // Hromadný řádkový parser letáku: např. "Lidl | Máslo Jihočeské 250g | 34,90 | do 20.12."
       function parseFlyerBatchLines(rawText) {
         var lines = String(rawText || '').split(/\r?\n/).map(function (l) { return l.trim(); }).filter(Boolean);
@@ -1503,8 +1533,14 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
         });
         return parsed;
       }
-
-      function getProductStats(product) {
+function getProductStats(product) {
+  if (!product) return computeProductStatsRaw(product);
+  if (!product._stats) {
+    product._stats = computeProductStatsRaw(product);
+  }
+  return product._stats;
+}
+     function computeProductStatsRaw(product) {
         var offers = Array.isArray(product.offers) && product.offers.length
           ? product.offers.slice().sort(function (a, b) { return a.price - b.price; })
           : [{ id: 'tmp', storeId: 'lidl', price: 0, validTo: '' }];
@@ -1555,6 +1591,8 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
         cloudModalOpen: false,
 
         products: (savedData && Array.isArray(savedData.products) && savedData.products.length) ? savedData.products : INITIAL_PRODUCTS,
+        visibleLimit: 24,
+    productsById: new Map(),
         rawScrapedOffers: [],
         rawFlyerSyncStatus: null,
        cart: (savedData && Array.isArray(savedData.cart)) ? savedData.cart : [],
@@ -1751,7 +1789,7 @@ function pushRoomToSupabase(notify) {
               state.rawFlyerSyncStatus = sp.flyer_sync_status;
             }
           }
-          state.products = mergedProducts;
+         state.products = rebuildProductIndex(mergedProducts);
 
           if (Array.isArray(userRows) && userRows.length && userRows[0].payload) {
             var up = userRows[0].payload;
@@ -2171,8 +2209,8 @@ function pushRoomToSupabase(notify) {
       }
 
       function openWatchModal(productId) {
-        var prod = state.products.find(function (p) { return p.id === productId; });
-        if (!prod) return;
+      var prod = getProductById(productId);
+    if (!prod) return;
         var st = getProductStats(prod);
         var existing = state.priceWatches.find(function (w) { return w.productId === productId; });
         var suggested = existing
@@ -2191,8 +2229,8 @@ function pushRoomToSupabase(notify) {
       }
 
       function saveWatchPrice(productId, targetPrice) {
-        var prod = state.products.find(function (p) { return p.id === productId; });
-        if (!prod || isNaN(targetPrice) || targetPrice <= 0) {
+  var prod = getProductById(productId);
+    if (!prod || isNaN(targetPrice) || targetPrice <= 0) {
           showToast('Zadej platnou cílovou cenu v Kč');
           return;
         }
@@ -2224,8 +2262,8 @@ function pushRoomToSupabase(notify) {
       }
 
       function toggleProductFamilyList(productId) {
-        var qp = state.products.find(function (p) { return p.id === productId; });
-        if (!qp) return;
+    var qp = getProductById(productId);
+    if (!qp) return;
         var prefix = qp.name.toLowerCase();
         var existingIdx = state.familyList.findIndex(function (f) {
           return String(f.text || '').toLowerCase().indexOf(prefix) === 0;
@@ -2852,8 +2890,8 @@ function pushRoomToSupabase(notify) {
         var catMeta = getCategoryMeta(product.category);
         var badgeText = stats.deltaPct === 0 ? '0 %' : ('+' + stats.deltaPct + ' %');
 
-        var mediaHtml = product.image
-          ? '<img src="' + escapeHtml(imgSrc) + '" loading="lazy" decoding="async" alt="' + escapeHtml(p.name) + '" + esc(product.image) + '" onload="this.classList.add(\'is-loaded\')" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="eager" decoding="async" />' +
+var mediaHtml = product.image
+      ? '<img src="' + esc(product.image) + '" onload="this.classList.add(\'is-loaded\')" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="lazy" decoding="async" />' +
             '<div class="card-media-fallback" style="display:none;">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>'
           : '<div class="card-media-fallback">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>';
 
@@ -2892,109 +2930,163 @@ function pushRoomToSupabase(notify) {
         );
       }
 
-      function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelfKey) {
-        if (!list.length) return '';
-        var sortedList = sortProductsList(list);
-        return (
-          '<section style="margin-bottom:22px;">' +
-            '<div class="flex items-center justify-between gap-2 mb-2">' +
-              '<div style="display:flex;align-items:center;gap:9px;">' +
-                '<span style="width:4px;height:24px;border-radius:99px;background:' + accentColor + ';"></span>' +
-                '<div>' +
-                  '<h2 style="margin:0;font-size:16.5px;font-weight:800;">' + esc(title) + '</h2>' +
-                  '<p style="margin:1px 0 0;font-size:12px;color:var(--text-muted);">' + esc(subtitle) + '</p>' +
-                '</div>' +
-              '</div>' +
+function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelfKey, maxCards, showLoadMore) {
+    if (!list.length) return '';
+    var sortedList = sortProductsList(list);
+    var limit = maxCards || 8;
+    var visibleList = sortedList.slice(0, limit);
+    var remaining = Math.max(0, sortedList.length - visibleList.length);
+    var nextBatch = Math.min(24, remaining);
+
+    var loadMoreBtnHtml = (showLoadMore && remaining > 0)
+      ? '<div style="margin-top:10px;text-align:center;">' +
+          '<button type="button" data-action="load-more" class="btn btn-white w-full">' +
+            'Zobrazit dalších ' + nextBatch + ' položek (zbývá ' + remaining + ')' +
+          '</button>' +
+        '</div>'
+      : '';
+
+    return (
+      '<section style="margin-bottom:22px;">' +
+        '<div class="flex items-center justify-between gap-2 mb-2">' +
+          '<div style="display:flex;align-items:center;gap:9px;">' +
+            '<span style="width:4px;height:24px;border-radius:99px;background:' + accentColor + ';"></span>' +
+            '<div>' +
+              '<h2 style="margin:0;font-size:16.5px;font-weight:800;">' + esc(title) + '</h2>' +
+              '<p style="margin:1px 0 0;font-size:12px;color:var(--text-muted);">' + esc(subtitle) + '</p>' +
             '</div>' +
-            '<div class="shelf-track no-scrollbar" data-shelf-key="' + esc(shelfKey) + '">' +
-              sortedList.map(function (p, idx) { return renderProductCard(p, markFirst && idx === 0); }).join('') +
-            '</div>' +
-          '</section>'
-        );
-      }
+          '</div>' +
+        '</div>' +
+        '<div class="shelf-track no-scrollbar" data-shelf-key="' + esc(shelfKey) + '">' +
+          visibleList.map(function (p, idx) { return renderProductCard(p, markFirst && idx === 0); }).join('') +
+        '</div>' +
+        loadMoreBtnHtml +
+      '</section>'
+    );
+  }
 
-      function renderCatalog() {
-        var items = getFilteredProducts();
-        var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
-        if (!items.length) {
-          return (
-            '<main class="container" style="padding-top:20px;padding-bottom:36px;">' +
-              '<div class="surface-card" style="padding:24px;text-align:center;">' +
-                '<div style="display:inline-flex;padding:10px;border-radius:12px;background:var(--bg-subtle);color:var(--text-sec);">' + SVG_ICONS.search + '</div>' +
-                '<h2 style="margin:8px 0 4px;font-size:16px;font-weight:800;">Žádná nabídka neodpovídá filtrům</h2>' +
-                '<p style="margin:0 0 12px;font-size:13px;color:var(--text-sec);">Zkus zrušit vybrané obchody nebo upravit hledaný výraz.</p>' +
-                '<button type="button" data-action="reset-filters" class="btn btn-emerald btn-sm">Zobrazit všechny akční ceny</button>' +
-              '</div>' +
-            '</main>'
-          );
-        }
+  function renderCatalog() {
+    var items = getFilteredProducts();
+    var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
+    var mainLimit = state.visibleLimit || 24;
 
-        var bestItems = items.filter(function (p) { return getProductStats(p).deltaPct === 0; });
-        var dairyItems = items.filter(function (p) { return p.category === 'dairy'; });
-        var meatItems = items.filter(function (p) { return p.category === 'meat'; });
-        var freshBakeryItems = items.filter(function (p) {
-          return p.category === 'bakery' || p.category === 'produce';
-        });
-        var pantryItems = items.filter(function (p) {
-          return p.category === 'pantry' || p.category === 'drugstore';
-        });
+    if (!items.length) {
+      return (
+        '<main class="container" style="padding-top:20px;padding-bottom:36px;">' +
+          '<div class="surface-card" style="padding:24px;text-align:center;">' +
+            '<div style="display:inline-flex;padding:10px;border-radius:12px;background:var(--bg-subtle);color:var(--text-sec);">' + SVG_ICONS.search + '</div>' +
+            '<h2 style="margin:8px 0 4px;font-size:16px;font-weight:800;">Žádná nabídka neodpovídá filtrům</h2>' +
+            '<p style="margin:0 0 12px;font-size:13px;color:var(--text-sec);">Zkus zrušit vybrané obchody nebo upravit hledaný výraz.</p>' +
+            '<button type="button" data-action="reset-filters" class="btn btn-emerald btn-sm">Zobrazit všechny akční ceny</button>' +
+          '</div>' +
+        '</main>'
+      );
+    }
 
-        return (
-          '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
-            renderShelfSection(
-              'Nejlepší ceny (Historické minimum)',
-              'Položky na nejnižší známé ceně (' + bestItems.length + ' položek) • Řazeno: ' + currentSort.label,
-              'var(--emerald)',
-              bestItems,
-              true,
-              'best'
-            ) +
-            renderShelfSection(
-              'Všechny akční regály & srovnání',
-              'Kompletní přehled sledovaných potravin a drogerie • Řazeno: ' + currentSort.label,
-              'var(--coral)',
-              items,
-              bestItems.length === 0,
-              'all'
-            ) +
-            (state.activeCategory === 'all'
-              ? renderShelfSection(
-                  'Mléčné výrobky & vejce',
-                  'Porovnání cen za kilogram, litr a kus',
-                  'var(--emerald)',
-                  dairyItems,
-                  false,
-                  'dairy'
-                ) +
-                renderShelfSection(
-                  'Maso, uzeniny & ryby',
-                  'Čerstvé maso a ryby z aktuálních akcí',
-                  'var(--coral)',
-                  meatItems,
-                  false,
-                  'meat'
-                ) +
-                renderShelfSection(
-                  'Ovoce, zelenina & pečivo',
-                  'Každodenní čerstvý nákup',
-                  'var(--amber)',
-                  freshBakeryItems,
-                  false,
-                  'fresh'
-                ) +
-                renderShelfSection(
-                  'Trvanlivé potraviny & nápoje',
-                  'Zásoby do spíže a výběrová káva',
-                  'var(--emerald)',
-                  pantryItems,
-                  false,
-                  'pantry'
-                )
-              : '') +
-          '</main>'
-        );
-      }
+    var hasActiveFilter = Boolean(
+      String(state.searchQuery || '').trim() ||
+      state.selectedStores.length > 0 ||
+      state.activeCategory !== 'all' ||
+      state.onlyBestPrices ||
+      state.onlyWatchedOnly ||
+      state.onlyInCart ||
+      state.maxPrice
+    );
 
+    if (hasActiveFilter) {
+      return (
+        '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
+          renderShelfSection(
+            'Nalezené nabídky (' + items.length + ' položek)',
+            'Zobrazeno ' + Math.min(mainLimit, items.length) + ' z ' + items.length + ' • Řazeno: ' + currentSort.label,
+            'var(--emerald)',
+            items,
+            true,
+            'filtered',
+            mainLimit,
+            true
+          ) +
+        '</main>'
+      );
+    }
+
+    var bestItems = items.filter(function (p) { return getProductStats(p).deltaPct === 0; });
+    var dairyItems = items.filter(function (p) { return p.category === 'dairy'; });
+    var meatItems = items.filter(function (p) { return p.category === 'meat'; });
+    var freshBakeryItems = items.filter(function (p) {
+      return p.category === 'bakery' || p.category === 'produce';
+    });
+    var pantryItems = items.filter(function (p) {
+      return p.category === 'pantry' || p.category === 'drugstore';
+    });
+
+    return (
+      '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
+        renderShelfSection(
+          'Nejlepší ceny (Historické minimum)',
+          'Výběr z ' + bestItems.length + ' položek na nejnižší ceně • Řazeno: ' + currentSort.label,
+          'var(--emerald)',
+          bestItems,
+          true,
+          'best',
+          8,
+          false
+        ) +
+        renderShelfSection(
+          'Všechny akční regály & srovnání',
+          'Zobrazeno ' + Math.min(mainLimit, items.length) + ' z ' + items.length + ' položek • Řazeno: ' + currentSort.label,
+          'var(--coral)',
+          items,
+          bestItems.length === 0,
+          'all',
+          mainLimit,
+          true
+        ) +
+        renderShelfSection(
+          'Mléčné výrobky & vejce',
+          'Porovnání cen za kilogram, litr a kus (' + dairyItems.length + ' položek)',
+          'var(--emerald)',
+          dairyItems,
+          false,
+          'dairy',
+          8,
+          false
+        ) +
+        renderShelfSection(
+          'Maso, uzeniny & ryby',
+          'Čerstvé maso a ryby z aktuálních akcí (' + meatItems.length + ' položek)',
+          'var(--coral)',
+          meatItems,
+          false,
+          'meat',
+          8,
+          false
+        ) +
+        renderShelfSection(
+          'Ovoce, zelenina & pečivo',
+          'Každodenní čerstvý nákup (' + freshBakeryItems.length + ' položek)',
+          'var(--amber)',
+          freshBakeryItems,
+          false,
+          'fresh',
+          8,
+          false
+        ) +
+        renderShelfSection(
+          'Trvanlivé potraviny & nápoje',
+          'Zásoby do spíže a výběrová káva (' + pantryItems.length + ' položek)',
+          'var(--emerald)',
+          pantryItems,
+          false,
+          'pantry',
+          8,
+          false
+        ) +
+      '</main>'
+    );
+  }
+
+      
       function renderAccountView() {
         var admin = isAdmin();
         var unreadFb = admin ? state.feedbackItems.filter(function (x) { return !x.resolved; }).length : 0;
@@ -3485,9 +3577,9 @@ function pushRoomToSupabase(notify) {
           var total = 0;
           var totalHigh = 0;
           var byStore = {};
-          state.cart.forEach(function (ci) {
-            var p = state.products.find(function (x) { return x.id === ci.productId; });
-            if (!p) return;
+        state.cart.forEach(function (ci) {
+        var p = getProductById(ci.productId);
+        if (!p) return;
             var st = getProductStats(p);
             var offer = p.offers.find(function (o) { return o.storeId === ci.storeId; }) || st.bestOffer;
             total += offer.price * ci.qty;
@@ -3583,35 +3675,35 @@ function pushRoomToSupabase(notify) {
         }
       }
 
-      function syncAllCardControls() {
-        var cartCount = state.cart.reduce(function (sum, c) { return sum + (c.qty || 1); }, 0);
-        document.querySelectorAll('[data-header-cart-count]').forEach(function (el) {
-          el.textContent = String(cartCount);
-        });
+   function syncAllCardControls() {
+    var cartCount = state.cart.reduce(function (sum, c) { return sum + (c.qty || 1); }, 0);
+    document.querySelectorAll('[data-header-cart-count]').forEach(function (el) {
+      el.textContent = String(cartCount);
+    });
 
-        document.querySelectorAll('[data-card-actions]').forEach(function (row) {
-          var pid = row.getAttribute('data-card-actions');
-          var prod = state.products.find(function (p) { return p.id === pid; });
-          if (!prod) return;
-          var st = getProductStats(prod);
-          row.innerHTML =
-            buildPrimaryCartControlHtml(prod, st.bestOffer.storeId) +
-            buildWatchButtonHtml(prod) +
-            buildBookmarkButtonHtml(prod);
-        });
+    document.querySelectorAll('[data-card-actions]').forEach(function (row) {
+      var pid = row.getAttribute('data-card-actions');
+      var prod = getProductById(pid);
+      if (!prod) return;
+      var st = getProductStats(prod);
+      row.innerHTML =
+        buildPrimaryCartControlHtml(prod, st.bestOffer.storeId) +
+        buildWatchButtonHtml(prod) +
+        buildBookmarkButtonHtml(prod);
+    });
 
-        document.querySelectorAll('[data-card-compare-wrap]').forEach(function (wrap) {
-          var pid = wrap.getAttribute('data-card-compare-wrap');
-          var prod = state.products.find(function (p) { return p.id === pid; });
-          if (!prod) return;
-          wrap.innerHTML = buildInlineCompareHtml(prod);
-        });
+    document.querySelectorAll('[data-card-compare-wrap]').forEach(function (wrap) {
+      var pid = wrap.getAttribute('data-card-compare-wrap');
+      var prod = getProductById(pid);
+      if (!prod) return;
+      wrap.innerHTML = buildInlineCompareHtml(prod);
+    });
 
-        renderModalsOnly();
-        if (state.tourActive) {
-          renderTour();
-        }
-      }
+    renderModalsOnly();
+    if (state.tourActive) {
+      renderTour();
+    }
+  }
 
       // =======================================================================
       // 13. KONTEXTOVÝ 4KROKOVÝ PRŮVODCE UKOTVENÝ PŘÍMO K CÍLI (VÝŠKA I ŠÍŘKA)
@@ -3804,14 +3896,13 @@ function pushRoomToSupabase(notify) {
           var activeId = document.activeElement ? document.activeElement.id : '';
           var selStart = (document.activeElement && typeof document.activeElement.selectionStart === 'number') ? document.activeElement.selectionStart : null;
 
-          var bodyHtml = '';
-          if (state.activeView === 'account') bodyHtml = renderAccountView();
-          else if (state.activeView === 'admin') bodyHtml = renderAdminView();
-          else bodyHtml = renderCatalog();
+        var bodyHtml = '';
+      if (state.activeView === 'account') bodyHtml = renderAccountView();
+      else if (state.activeView === 'admin') bodyHtml = renderAdminView();
+      else bodyHtml = '<div id="catalog-body">' + renderCatalog() + '</div>';
 
-          app.innerHTML = renderHeader() + renderFilterBar() + bodyHtml + '<div id="modals-host">' + renderModals() + '</div>';
-          renderTour();
-
+      app.innerHTML = renderHeader() + renderFilterBar() + bodyHtml + '<div id="modals-host">' + renderModals() + '</div>';
+          
           document.querySelectorAll('[data-shelf-key]').forEach(function (el) {
             var k = el.getAttribute('data-shelf-key');
             if (Object.prototype.hasOwnProperty.call(shelfScrollMap, k)) {
@@ -3835,6 +3926,28 @@ function pushRoomToSupabase(notify) {
           }
         }
       }
+      
+      function renderCatalogBody() {
+    var host = document.getElementById('catalog-body');
+    if (!host) {
+      render();
+      return;
+    }
+    var shelfScrollMap = {};
+    host.querySelectorAll('[data-shelf-key]').forEach(function (el) {
+      shelfScrollMap[el.getAttribute('data-shelf-key')] = el.scrollLeft;
+    });
+    host.innerHTML = renderCatalog();
+    host.querySelectorAll('[data-shelf-key]').forEach(function (el) {
+      var k = el.getAttribute('data-shelf-key');
+      if (Object.prototype.hasOwnProperty.call(shelfScrollMap, k)) {
+        el.scrollLeft = shelfScrollMap[k];
+      }
+    });
+    if (state.tourActive) {
+      renderTour();
+    }
+  }
 
       // =======================================================================
       // 14. SPOLEHLIVÁ DELEGOVANÁ OBSLUHA VŠECH TLAČÍTEK, ROLETEK A FORMULÁŘŮ
@@ -3869,22 +3982,28 @@ function pushRoomToSupabase(notify) {
             render();
             return;
           }
-          if (action === 'close-filters') { state.filtersOpen = false; render(); return; }
-          if (action === 'reset-filters') {
-            state.selectedStores = [];
-            state.activeCategory = 'all';
-            state.onlyBestPrices = false;
-            state.onlyWatchedOnly = false;
-            state.onlyInCart = false;
-            state.maxPrice = '';
-            state.searchQuery = '';
-            render();
-            return;
-          }
-          if (action === 'clear-search') { state.searchQuery = ''; render(); return; }
-          if (action === 'toggle-best') { state.onlyBestPrices = !state.onlyBestPrices; render(); return; }
-          if (action === 'toggle-watched-only') { state.onlyWatchedOnly = !state.onlyWatchedOnly; render(); return; }
-          if (action === 'toggle-incart') { state.onlyInCart = !state.onlyInCart; render(); return; }
+if (action === 'load-more') {
+        state.visibleLimit = (state.visibleLimit || 24) + 24;
+        renderCatalogBody();
+        return;
+      }
+      if (action === 'close-filters') { state.filtersOpen = false; render(); return; }
+      if (action === 'reset-filters') {
+        state.selectedStores = [];
+        state.activeCategory = 'all';
+        state.onlyBestPrices = false;
+        state.onlyWatchedOnly = false;
+        state.onlyInCart = false;
+        state.maxPrice = '';
+        state.searchQuery = '';
+        state.visibleLimit = 24;
+        render();
+        return;
+      }
+      if (action === 'clear-search') { state.searchQuery = ''; state.visibleLimit = 24; render(); return; }
+      if (action === 'toggle-best') { state.onlyBestPrices = !state.onlyBestPrices; state.visibleLimit = 24; render(); return; }
+      if (action === 'toggle-watched-only') { state.onlyWatchedOnly = !state.onlyWatchedOnly; state.visibleLimit = 24; render(); return; }
+      if (action === 'toggle-incart') { state.onlyInCart = !state.onlyInCart; state.visibleLimit = 24; render(); return; }
           if (action === 'toggle-theme') {
             ev.stopPropagation();
             state.theme = state.theme === 'dark' ? 'light' : 'dark';
@@ -3986,22 +4105,23 @@ function pushRoomToSupabase(notify) {
           var admTab = btn.getAttribute('data-admin-tab');
           if (admTab) { state.adminTab = admTab; render(); return; }
 
-          var stId = btn.getAttribute('data-store');
-          if (stId) { toggleStoreFilter(stId); return; }
+  var stId = btn.getAttribute('data-store');
+      if (stId) { state.visibleLimit = 24; toggleStoreFilter(stId); return; }
 
-          var catId = btn.getAttribute('data-cat');
-          if (catId) { state.activeCategory = catId; render(); return; }
+      var catId = btn.getAttribute('data-cat');
+      if (catId) { state.activeCategory = catId; state.visibleLimit = 24; render(); return; }
 
-          var sortId = btn.getAttribute('data-sort');
-          if (sortId) {
-            ev.stopPropagation();
-            state.sortBy = sortId;
-            state.sortMenuOpen = false;
-            var chosen = SORT_OPTIONS.find(function (o) { return o.id === sortId; });
-            render();
-            if (chosen) showToast('Řazení: ' + chosen.label);
-            return;
-          }
+      var sortId = btn.getAttribute('data-sort');
+      if (sortId) {
+        ev.stopPropagation();
+        state.sortBy = sortId;
+        state.sortMenuOpen = false;
+        state.visibleLimit = 24;
+        var chosen = SORT_OPTIONS.find(function (o) { return o.id === sortId; });
+        render();
+        if (chosen) showToast('Řazení: ' + chosen.label);
+        return;
+      }
 
           var cartProdId = btn.getAttribute('data-cart-toggle');
           if (cartProdId) { toggleCartProduct(cartProdId, btn.getAttribute('data-store-id')); return; }
@@ -4140,15 +4260,24 @@ function pushRoomToSupabase(notify) {
         if (modalClosed) renderModalsOnly();
       });
 
-      document.addEventListener('input', function (ev) {
-        if (!ev.target) return;
-        if (ev.target.id === 'search-input') {
-          state.searchQuery = ev.target.value;
-          render();
-        } else if (ev.target.id === 'max-price-input') {
-          state.maxPrice = ev.target.value;
-          render();
-        } else if (ev.target.id === 'budget-input') {
+var catalogFilterDebounceTimer = null;
+  function scheduleCatalogFilterRender() {
+    if (catalogFilterDebounceTimer) clearTimeout(catalogFilterDebounceTimer);
+    catalogFilterDebounceTimer = setTimeout(function () {
+      state.visibleLimit = 24;
+      renderCatalogBody();
+    }, 200);
+  }
+
+  document.addEventListener('input', function (ev) {
+    if (!ev.target) return;
+    if (ev.target.id === 'search-input') {
+      state.searchQuery = ev.target.value;
+      scheduleCatalogFilterRender();
+    } else if (ev.target.id === 'max-price-input') {
+      state.maxPrice = ev.target.value;
+      scheduleCatalogFilterRender();
+    } else if (ev.target.id === 'budget-input') {
           var v = parseFloat(ev.target.value);
           if (!isNaN(v) && v >= 0) {
             state.budget = v;
@@ -4225,9 +4354,10 @@ function pushRoomToSupabase(notify) {
       // =======================================================================
       // 15. SPUŠTĚNÍ APLIKACE
       // =======================================================================
-      setupPwaIconsAndManifest();
-      seedBuiltinAdmin();
-      render();
+     rebuildProductIndex(state.products);
+  setupPwaIconsAndManifest();
+  seedBuiltinAdmin();
+  render();
       if (state.session) {
         pullRoomFromSupabase(false);
         if (isAdmin()) pullAdminFeedback(false);
