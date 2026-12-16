@@ -655,6 +655,8 @@
       gap: 9px;
       box-shadow: var(--shadow-card);
       min-width: 0;
+      content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
     }
 
     @media (min-width: 641px) {
@@ -1574,6 +1576,8 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
         maxPrice: '',
         sortBy: 'score',
         searchQuery: '',
+          visibleLimit: 24,
+  productsById: new Map(),
 
         expandedCompareIds: {},
         moreMenuOpen: false,
@@ -2849,7 +2853,7 @@ function pushRoomToSupabase(notify) {
         var badgeText = stats.deltaPct === 0 ? '0 %' : ('+' + stats.deltaPct + ' %');
 
         var mediaHtml = product.image
-          ? '<img src="' + esc(product.image) + '" onload="this.classList.add(\'is-loaded\')" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="eager" decoding="async" />' +
+          ? '<img src="' + escapeHtml(imgSrc) + '" loading="lazy" decoding="async" alt="' + escapeHtml(p.name) + '" + esc(product.image) + '" onload="this.classList.add(\'is-loaded\')" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="eager" decoding="async" />' +
             '<div class="card-media-fallback" style="display:none;">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>'
           : '<div class="card-media-fallback">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>';
 
