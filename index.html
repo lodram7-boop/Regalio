@@ -1567,38 +1567,72 @@ function getProductStats(product) {
       // =======================================================================
       // 4. STAV APLIKACE & SUPABASE KONFIGURACE
       // =======================================================================
-      var rawSession = safeGetJSON(LS_SESSION, null);
-      var validSession = (rawSession && rawSession.username) ? rawSession : null;
-      var savedData = safeGetJSON(LS_STATE, null);
-      var savedRoom = safeStorage.getItem(LS_ROOM) || DEFAULT_ROOM;
-      var savedSbCfg = safeGetJSON(LS_SB_CFG, null);
+var LS_CATALOG_CACHE = 'regalio_catalog_cache_v1';
+  var DEMO_BLOCKED_IDS = { p_maslo: true, p_banany: true, f1: true, f2: true };
 
-      var state = {
-        theme: (savedData && savedData.theme === 'dark') ? 'dark' : 'light',
-        session: validSession,
-        authTab: 'login',
-        authBusy: false,
-        authError: '',
-        authLoginUsername: '',
-        authRegDisplay: '',
-        authRegUsername: '',
-        staySignedIn: true,
+  var rawSession = safeGetJSON(LS_SESSION, null);
+  var validSession = (rawSession && rawSession.username) ? rawSession : null;
+  var savedData = safeGetJSON(LS_STATE, null);
+  var cachedCatalog = safeGetJSON(LS_CATALOG_CACHE, []);
+  if (!Array.isArray(cachedCatalog)) cachedCatalog = [];
 
-        supabaseUrl: (savedSbCfg && savedSbCfg.url) ? savedSbCfg.url : DEFAULT_SUPABASE_URL,
-        supabaseKey: (savedSbCfg && savedSbCfg.key) ? savedSbCfg.key : DEFAULT_SUPABASE_ANON_KEY,
-        roomCode: savedRoom,
-        cloudLastText: 'Synchronizováno se Supabase',
-        cloudModalOpen: false,
+  var initialProducts = cachedCatalog.filter(function (p) {
+    return p && !DEMO_BLOCKED_IDS[p.id];
+  });
 
-        products: (savedData && Array.isArray(savedData.products) && savedData.products.length) ? savedData.products : INITIAL_PRODUCTS,
-        visibleLimit: 24,
+  // Záloha produktů z košíku/hlídače pro 100% dostupnost offline
+  if (savedData && Array.isArray(savedData.cartProducts)) {
+    var existingMap = {};
+    initialProducts.forEach(function (p) { if (p && p.id) existingMap[String(p.id)] = true; });
+    savedData.cartProducts.forEach(function (cp) {
+      if (cp && cp.id && !DEMO_BLOCKED_IDS[cp.id] && !existingMap[String(cp.id)]) {
+        initialProducts.push(cp);
+        existingMap[String(cp.id)] = true;
+      }
+    });
+  }
+
+  var initialCart = (savedData && Array.isArray(savedData.cart))
+    ? savedData.cart.filter(function (ci) { return ci && !DEMO_BLOCKED_IDS[ci.productId]; })
+    : [];
+
+  var initialFamilyList = (savedData && Array.isArray(savedData.familyList))
+    ? savedData.familyList.filter(function (fi) { return fi && !DEMO_BLOCKED_IDS[fi.id]; })
+    : [];
+
+  var initialWatches = (savedData && Array.isArray(savedData.priceWatches))
+    ? savedData.priceWatches.filter(function (wi) { return wi && !DEMO_BLOCKED_IDS[wi.productId]; })
+    : [];
+
+  var savedRoom = safeStorage.getItem(LS_ROOM) || DEFAULT_ROOM;
+  var savedSbCfg = safeGetJSON(LS_SB_CFG, null);
+
+  var state = {
+    theme: (savedData && savedData.theme === 'dark') ? 'dark' : 'light',
+    session: validSession,
+    authTab: 'login',
+    authBusy: false,
+    authError: '',
+    authLoginUsername: '',
+    authRegDisplay: '',
+    authRegUsername: '',
+    staySignedIn: true,
+
+    supabaseUrl: (savedSbCfg && savedSbCfg.url) ? savedSbCfg.url : DEFAULT_SUPABASE_URL,
+    supabaseKey: (savedSbCfg && savedSbCfg.key) ? savedSbCfg.key : DEFAULT_SUPABASE_ANON_KEY,
+    roomCode: savedRoom,
+    cloudLastText: 'Synchronizováno se Supabase',
+    cloudModalOpen: false,
+
+    products: initialProducts,
+    visibleLimit: 24,
     productsById: new Map(),
-        rawScrapedOffers: [],
-        rawFlyerSyncStatus: null,
-       cart: (savedData && Array.isArray(savedData.cart)) ? savedData.cart : [],
-     budget: (savedData && typeof savedData.budget === 'number') ? savedData.budget : 1500,
-     familyList: (savedData && Array.isArray(savedData.familyList)) ? savedData.familyList : [],
-     priceWatches: (savedData && Array.isArray(savedData.priceWatches)) ? savedData.priceWatches : [],
+    rawScrapedOffers: [],
+    rawFlyerSyncStatus: null,
+    cart: initialCart,
+    budget: (savedData && typeof savedData.budget === 'number') ? savedData.budget : 1500,
+    familyList: initialFamilyList,
+    priceWatches: initialWatches,
 
         activeView: 'catalog',
         adminTab: 'quick',
@@ -1645,20 +1679,50 @@ function getProductStats(product) {
         );
       }
 
-      function persistAll(pushCloud) {
-        safeSetJSON(LS_STATE, {
-          theme: state.theme,
-          products: state.products,
-          cart: state.cart,
-          budget: state.budget,
-          familyList: state.familyList,
-          priceWatches: state.priceWatches
-        });
-        safeSetJSON(LS_FEEDBACK, state.feedbackItems);
-        safeStorage.setItem(LS_ROOM, state.roomCode);
-        if (pushCloud) pushRoomToSupabase();
-      }
+function extractCartProductsSnapshot() {
+    var neededIds = {};
+    (state.cart || []).forEach(function (ci) {
+      if (ci && ci.productId != null) neededIds[String(ci.productId)] = true;
+    });
+    (state.priceWatches || []).forEach(function (wi) {
+      if (wi && wi.productId != null) neededIds[String(wi.productId)] = true;
+    });
 
+    var out = [];
+    Object.keys(neededIds).forEach(function (pid) {
+      var prod = (typeof getProductById === 'function')
+        ? getProductById(pid)
+        : (state.products || []).find(function (p) { return String(p.id) === pid; });
+      if (prod) {
+        var cleanCopy = Object.assign({}, prod);
+        delete cleanCopy._stats;
+        out.push(cleanCopy);
+      }
+    });
+    return out;
+  }
+
+  function persistAll(pushCloud) {
+    safeSetJSON(LS_STATE, {
+      theme: state.theme,
+      cart: state.cart,
+      budget: state.budget,
+      familyList: state.familyList,
+      priceWatches: state.priceWatches,
+      cartProducts: extractCartProductsSnapshot()
+    });
+    if (Array.isArray(state.products) && state.products.length) {
+      var slimCatalog = state.products.map(function (p) {
+        var copy = Object.assign({}, p);
+        delete copy._stats;
+        return copy;
+      });
+      safeSetJSON(LS_CATALOG_CACHE, slimCatalog);
+    }
+    safeStorage.setItem(LS_ROOM, state.roomCode);
+    if (pushCloud) pushRoomToSupabase();
+  }
+      
       function markTourSeen() {
         state.tourActive = false;
         safeStorage.setItem(LS_TOUR_DONE, '1');
@@ -1776,21 +1840,24 @@ function pushRoomToSupabase(notify) {
           state.cloudLastText = 'Připojeno k Supabase (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
 
           var mergedProducts = [];
-          if (Array.isArray(sharedRows) && sharedRows.length && sharedRows[0].payload) {
-            var sp = sharedRows[0].payload;
-            if (Array.isArray(sp.products) && sp.products.length) mergedProducts = sp.products.slice();
-            if (Array.isArray(sp.offers)) {
-              state.rawScrapedOffers = sp.offers;
-              if (sp.offers.length) {
-                mergedProducts = mergeScrapedOffersIntoProducts(mergedProducts, sp.offers);
-              }
-            }
-            if (sp.flyer_sync_status) {
-              state.rawFlyerSyncStatus = sp.flyer_sync_status;
-            }
+if (Array.isArray(sharedRows) && sharedRows.length && sharedRows[0].payload) {
+        var mergedProducts = [];
+        var sp = sharedRows[0].payload;
+        if (Array.isArray(sp.products) && sp.products.length) mergedProducts = sp.products.slice();
+        if (Array.isArray(sp.offers)) {
+          state.rawScrapedOffers = sp.offers;
+          if (sp.offers.length) {
+            mergedProducts = mergeScrapedOffersIntoProducts(mergedProducts, sp.offers);
           }
-         state.products = rebuildProductIndex(mergedProducts);
-
+        }
+        if (sp.flyer_sync_status) {
+          state.rawFlyerSyncStatus = sp.flyer_sync_status;
+        }
+        state.products = rebuildProductIndex(mergedProducts);
+      } else {
+        state.cloudLastText = 'Offline režim (načteno z paměti zařízení)';
+        rebuildProductIndex(state.products);
+      }
           if (Array.isArray(userRows) && userRows.length && userRows[0].payload) {
             var up = userRows[0].payload;
             if (Array.isArray(up.cart)) state.cart = up.cart;
@@ -2045,6 +2112,7 @@ function pushRoomToSupabase(notify) {
 
       function logoutUser() {
         safeStorage.removeItem(LS_SESSION);
+        safeStorage.removeItem(LS_CATALOG_CACHE);
         state.session = null;
         state.authTab = 'login';
         state.authError = '';
