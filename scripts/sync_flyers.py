@@ -5,7 +5,7 @@ import json
 import os
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urljoin, urlparse, urlunparse
 
@@ -242,9 +242,12 @@ def pick_new_flyer(store: str, overview_text: str, links: list[dict], store_stat
     return call_gemini([{"text": prompt}], schema, allow_backup=True, phase="pick_new_flyer")
 
 
-def extract_detail_offer_from_text(store: str, page_no: int, idx: int, detail_text: str) -> dict | None:
+def extract_detail_offer_from_text(
+    store: str, page_no: int, idx: int, detail_text: str, today_str: str
+) -> dict | None:
     prompt = (
         f"Obchod: {store}, strana katalogu {page_no}, detail položky #{idx}.\n"
+        f"Dnešní datum je {today_str}. Pokud je u platnosti jen den a měsíc (např. 20. 12. nebo 31. 1.), doplň správný rok vzhledem k dnešnímu datu.\n"
         f"Text stránky detailu produktu:\n{detail_text[:DETAIL_TEXT_CHARS]}\n\n"
         f"Vytáhni akční položku s cenou pro obchod {store} (pokud není k dispozici, vrať null):\n"
         "- name: přesný název produktu\n"
@@ -271,9 +274,12 @@ def extract_detail_offer_from_text(store: str, page_no: int, idx: int, detail_te
     return res if isinstance(res, dict) and res.get("name") else None
 
 
-def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, page_text: str) -> list[dict]:
+def extract_page_offers_from_text(
+    store: str, flyer_title: str, page_no: int, page_text: str, today_str: str
+) -> list[dict]:
     prompt = (
         f"Obchod: {store}, zdroj/leták: {flyer_title}, strana {page_no}.\n"
+        f"Dnešní datum je {today_str}. Pokud je u platnosti jen den a měsíc (např. 20. 12. nebo 31. 1.), doplň správný rok vzhledem k dnešnímu datu.\n"
         f"Text strany:\n{page_text[:PAGE_TEXT_CHARS]}\n\n"
         f"Vytáhni max {MAX_OFFERS_PER_PAGE} akčních položek s cenou pro obchod {store} (pokud v textu žádné nejsou, vrať []):\n"
         "- name: název produktu\n"
@@ -301,10 +307,13 @@ def extract_page_offers_from_text(store: str, flyer_title: str, page_no: int, pa
     return call_gemini([{"text": prompt}], schema, allow_backup=True, phase=f"page-{page_no}-text")
 
 
-def extract_page_offers_from_image(store: str, flyer_title: str, page_no: int, jpeg_bytes: bytes) -> list[dict]:
+def extract_page_offers_from_image(
+    store: str, flyer_title: str, page_no: int, jpeg_bytes: bytes, today_str: str
+) -> list[dict]:
     b64 = base64.b64encode(jpeg_bytes).decode("ascii")
     prompt = (
         f"Obchod: {store}, zdroj/leták: {flyer_title}, strana {page_no} (v textu nebyly nalezeny položky). "
+        f"Dnešní datum je {today_str}. Pokud je u platnosti jen den a měsíc (např. 20. 12. nebo 31. 1.), doplň správný rok vzhledem k dnešnímu datu.\n"
         f"Vytáhni max {MAX_OFFERS_PER_PAGE} akčních položek s cenou:\n"
         "- name: název produktu\n"
         "- brand: značka produktu nebo null\n"
@@ -366,9 +375,62 @@ def build_offer_id(store: str, name: str, unit_label: str) -> str:
 
 
 def upsert_offer(existing_offers: list[dict], offer_obj: dict) -> list[dict]:
+    existing = next((o for o in existing_offers if o.get("id") == offer_obj["id"]), None)
+    if existing:
+        offer_obj["first_seen_at"] = existing.get("first_seen_at") or offer_obj["updated_at"]
+    else:
+        offer_obj["first_seen_at"] = offer_obj["updated_at"]
     filtered = [o for o in existing_offers if o.get("id") != offer_obj["id"]]
     filtered.append(offer_obj)
     return filtered
+
+
+def record_price_history(price_history: dict, offer_obj: dict, today_str: str):
+    key = offer_obj["name"].strip().lower()
+    history = price_history.setdefault(key, [])
+    entry = {"d": today_str, "p": offer_obj["price"], "s": offer_obj["store"]}
+    if not history or history[-1].get("d") != today_str or history[-1].get("p") != offer_obj["price"]:
+        history.append(entry)
+    price_history[key] = history[-12:]
+
+
+def normalize_valid_to(raw_val: str | None, now_dt: datetime) -> str | None:
+    if not isinstance(raw_val, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_val.strip()):
+        return None
+    try:
+        parsed_date = datetime.strptime(raw_val.strip(), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+    today = now_dt.date()
+    corrected_year = max(parsed_date.year, today.year)
+    while corrected_year <= 9999:
+        try:
+            corrected_date = parsed_date.replace(year=corrected_year)
+        except ValueError:
+            corrected_year += 1
+            continue
+        if corrected_date >= today - timedelta(days=60):
+            return corrected_date.isoformat()
+        corrected_year += 1
+    return None
+
+
+def prune_expired_offers(offers: list[dict], now_dt: datetime) -> list[dict]:
+    expiry_date = now_dt.date() - timedelta(days=1)
+    kept = []
+    for offer in offers:
+        valid_to = offer.get("valid_to")
+        if valid_to:
+            try:
+                if datetime.strptime(valid_to, "%Y-%m-%d").date() < expiry_date:
+                    continue
+            except (TypeError, ValueError):
+                pass
+        elif (updated_at := parse_iso_dt(offer.get("updated_at"))) and now_dt - updated_at > timedelta(days=14):
+            continue
+        kept.append(offer)
+    return kept
 
 
 def dismiss_cookies(page):
@@ -603,6 +665,7 @@ def persist_progress(
     state: dict,
     room_payload: dict,
     existing_offers: list[dict],
+    price_history: dict,
     added_or_updated: int,
     now_iso: str,
 ):
@@ -611,6 +674,7 @@ def persist_progress(
     save_json(STATE_FILE, state)
 
     room_payload["offers"] = existing_offers
+    room_payload["price_history"] = price_history
     room_payload["flyer_sync_status"] = {
         "last_run": now_iso,
         "updated_offers": added_or_updated,
@@ -620,7 +684,9 @@ def persist_progress(
     supabase_upsert_room_row(ROOM_CODE, room_payload, now_iso)
 
 
-def normalize_offer_item(store: str, item: dict, source_tag: str, now_iso: str) -> dict | None:
+def normalize_offer_item(
+    store: str, item: dict, source_tag: str, now_iso: str, now_dt: datetime
+) -> dict | None:
     name = (item.get("name") or "").strip()
     try:
         price = float(item.get("price") or 0)
@@ -640,7 +706,7 @@ def normalize_offer_item(store: str, item: dict, source_tag: str, now_iso: str) 
         "price": price,
         "unit_label": unit_label,
         "category": category,
-        "valid_to": item.get("valid_to"),
+        "valid_to": normalize_valid_to(item.get("valid_to"), now_dt),
         "image_url": resolve_illustration_url(name, category),
         "source": source_tag,
         "updated_at": now_iso,
@@ -674,6 +740,7 @@ def select_batch_sources(sources: list[dict], state_stores: dict, run_counter: i
 def main():
     started_at = time.monotonic()
     now_dt = datetime.now(timezone.utc)
+    today_str = now_dt.date().isoformat()
     now_iso = now_dt.isoformat()
     sources = load_json(SOURCES_FILE, {"sources": []}).get("sources", [])
     state = load_json(STATE_FILE, {"last_run": None, "stores": {}})
@@ -688,6 +755,14 @@ def main():
         room_payload.get("offers")
         if isinstance(room_payload.get("offers"), list)
         else []
+    )
+    existing_offer_count = len(existing_offers)
+    existing_offers = prune_expired_offers(existing_offers, now_dt)
+    print(f"Odstraněno prošlých nabídek po načtení: {existing_offer_count - len(existing_offers)}")
+    price_history = (
+        room_payload.get("price_history")
+        if isinstance(room_payload.get("price_history"), dict)
+        else {}
     )
     remote_sync = (
         room_payload.get("flyer_sync_status")
@@ -865,7 +940,9 @@ def main():
                                     page.wait_for_timeout(800)
                                     d_text = re.sub(r"\s+", " ", page.inner_text("body") or "").strip()
                                     time.sleep(PAUSE_BETWEEN_CALLS)
-                                    parsed_d = extract_detail_offer_from_text(store, cur_page_num, idx, d_text)
+                                    parsed_d = extract_detail_offer_from_text(
+                                        store, cur_page_num, idx, d_text, today_str
+                                    )
                                     if parsed_d:
                                         page_offers.append(parsed_d)
                                         details_read += 1
@@ -886,7 +963,7 @@ def main():
                                 try:
                                     time.sleep(PAUSE_BETWEEN_CALLS)
                                     list_offers = extract_page_offers_from_text(
-                                        store, active_flyer["title"], cur_page_num, p_text
+                                        store, active_flyer["title"], cur_page_num, p_text, today_str
                                     )
                                     existing_names = {
                                         (o.get("name") or "").strip().lower() for o in page_offers
@@ -907,7 +984,7 @@ def main():
                             try:
                                 time.sleep(PAUSE_BETWEEN_CALLS)
                                 page_offers = extract_page_offers_from_text(
-                                    store, active_flyer["title"], cur_page_num, p_text
+                                    store, active_flyer["title"], cur_page_num, p_text, today_str
                                 )
                                 extraction_ok = True
                             except QuotaExceededError as qexc:
@@ -922,7 +999,7 @@ def main():
                                 try:
                                     time.sleep(PAUSE_BETWEEN_CALLS)
                                     page_offers = extract_page_offers_from_image(
-                                        store, active_flyer["title"], cur_page_num, shot_bytes
+                                        store, active_flyer["title"], cur_page_num, shot_bytes, today_str
                                     )
                                     extraction_ok = True
                                 except QuotaExceededError as qexc:
@@ -934,10 +1011,11 @@ def main():
 
                         saved_on_page = 0
                         for item in page_offers[:MAX_OFFERS_PER_PAGE]:
-                            offer_obj = normalize_offer_item(store, item, source_tag, now_iso)
+                            offer_obj = normalize_offer_item(store, item, source_tag, now_iso, now_dt)
                             if not offer_obj:
                                 continue
                             existing_offers = upsert_offer(existing_offers, offer_obj)
+                            record_price_history(price_history, offer_obj, today_str)
                             added_or_updated += 1
                             saved_on_page += 1
 
@@ -956,7 +1034,7 @@ def main():
                                 "completed_flyers": completed_flyers[-30:],
                                 "active_flyer": active_flyer,
                             }
-                            persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
+                            persist_progress(state, room_payload, existing_offers, price_history, added_or_updated, now_iso)
                             break
 
                         if extraction_ok:
@@ -985,7 +1063,7 @@ def main():
                                 "completed_flyers": completed_flyers[-30:],
                                 "active_flyer": active_flyer,
                             }
-                            persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
+                            persist_progress(state, room_payload, existing_offers, price_history, added_or_updated, now_iso)
                             break
 
                         shot_bytes = capture_flyer_image(page)
@@ -1006,7 +1084,7 @@ def main():
                                 "completed_flyers": completed_flyers[-30:],
                                 "active_flyer": active_flyer,
                             }
-                            persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
+                            persist_progress(state, room_payload, existing_offers, price_history, added_or_updated, now_iso)
                             break
 
                         cur_page_num = next_page_num
@@ -1019,7 +1097,7 @@ def main():
                             "completed_flyers": completed_flyers[-30:],
                             "active_flyer": active_flyer,
                         }
-                        persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
+                        persist_progress(state, room_payload, existing_offers, price_history, added_or_updated, now_iso)
 
             except Exception as exc:
                 print(f"[{store}] Chyba při procházení: {exc}")
@@ -1035,7 +1113,10 @@ def main():
 
         browser.close()
 
-    persist_progress(state, room_payload, existing_offers, added_or_updated, now_iso)
+    remaining_offer_count = len(existing_offers)
+    existing_offers = prune_expired_offers(existing_offers, now_dt)
+    print(f"Odstraněno prošlých nabídek před závěrečným uložením: {remaining_offer_count - len(existing_offers)}")
+    persist_progress(state, room_payload, existing_offers, price_history, added_or_updated, now_iso)
     print(
         f"Hotovo. V této dávce: {len(batch_sources)}/{len(sources)}, "
         f"upraveno/přidáno: {added_or_updated} (celkem v nabídce: {len(existing_offers)})"
