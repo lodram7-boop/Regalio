@@ -52,12 +52,34 @@ CATEGORY_PLACEHOLDERS = {
 }
 
 KEYWORD_PLACEHOLDERS = [
-    (("mléko", "mléčné", "sýr", "máslo", "jogurt", "tvaroh", "smetana", "hermelín"), "mleko.jpg"),
-    (("maso", "kuřecí", "vepřové", "hovězí", "šunka", "párek", "klobása", "řízek", "salám"), "maso.jpg"),
-    (("chléb", "rohlík", "houska", "bageta", "pečivo", "koláč", "croissant", "buchta"), "pecivo.jpg"),
-    (("jablko", "banán", "pomeranč", "avokádo", "rajče", "okurka", "paprika", "brambor", "ovoce", "zelenina"), "ovoce-zelenina.jpg"),
-    (("pivo", "kozel", "plzeň", "víno", "džus", "voda", "cola", "káva", "čaj", "nápoj"), "napoje.jpg"),
-    (("šampon", "sprchový", "mýdlo", "prací", "jar", "toaletní", "pasta", "drogerie", "čisticí"), "drogerie.jpg"),
+    (("máslo", "maslo", "rama", "flora", "perla"), "maslo.jpg"),
+    (("mléko", "mleko", "kefír", "podmáslí"), "mleko.jpg"),
+    (("jogurt", "actimel", "activia", "pribináček", "lipánek", "pudink"), "jogurt.jpg"),
+    (("sýr", "syr", "eidam", "gouda", "ementál", "hermelín", "camembert", "mozzarella", "niva", "parmazán", "lučina", "žervé"), "syr.jpg"),
+    (("tvaroh", "smetana", "šlehačka", "zakysaná", "mascarpone"), "tvaroh.jpg"),
+    (("vejce", "vajíčka"), "vejce.jpg"),
+    (("kuřecí", "kuře", "krůtí", "prsní", "stehna", "křídla"), "kureci.jpg"),
+    (("vepřov", "krkovice", "pečeně", "kotleta", "bůček", "panenka", "plec", "kýta"), "veprove.jpg"),
+    (("hověz", "mleté maso", "steak", "svíčková"), "hovezi.jpg"),
+    (("šunka", "salám", "párek", "párky", "klobása", "slanina", "paštika", "vysočina"), "uzeniny.jpg"),
+    (("losos", "tuňák", "treska", "ryb", "filé", "makrela", "krevety"), "ryby.jpg"),
+    (("chléb", "chleba", "toustový", "toast"), "chleb.jpg"),
+    (("rohlík", "houska", "bageta", "kaiserka", "bulka", "croissant", "kobliha", "koláč"), "pecivo.jpg"),
+    (("jablk", "banán", "pomeranč", "mandarink", "citron", "hrozny", "jahod", "borůvk", "hrušk", "meloun", "kiwi", "mango", "avokád"), "ovoce.jpg"),
+    (("rajč", "okurk", "paprik", "brambor", "mrkev", "cibul", "česnek", "salát", "zelí", "brokolic", "květák", "cuketa"), "zelenina.jpg"),
+    (("káva", "kava", "espresso", "nescafé", "jacobs", "tchibo", "lavazza", "kapsle"), "kava.jpg"),
+    (("čaj", "caj"), "caj.jpg"),
+    (("pivo", "kozel", "pilsner", "plzeň", "gambrinus", "radegast", "budvar", "staropramen", "birell", "ležík", "ležák"), "pivo.jpg"),
+    (("víno", "vino", "prosecco", "sekt", "bohemia", "rum", "vodka", "whisky", "becherovka", "fernet"), "vino.jpg"),
+    (("cola", "kofola", "pepsi", "fanta", "sprite", "džus", "sirup", "mattoni", "magnesia", "voda", "minerál", "energy", "red bull"), "nealko.jpg"),
+    (("čokolád", "milka", "lindt", "studentská", "sušenk", "oplatk", "bonbon", "haribo", "horalky", "tatranky", "nutella"), "sladkosti.jpg"),
+    (("chips", "brambůrk", "bohemia", "lays", "ořech", "arašíd", "tyčinky", "krekry"), "slane.jpg"),
+    (("těstovin", "špaget", "rýže", "mouka", "cukr", "kuskus", "luštěnin", "čočka", "fazole"), "testoviny.jpg"),
+    (("olej", "olivový", "slunečnicový", "řepkový", "ocet", "kečup", "hořčice", "majonéza", "tatarská"), "olej.jpg"),
+    (("pizza", "zmrzlin", "nanuk", "hranolky", "mražen"), "mrazene.jpg"),
+    (("prací", "aviváž", "ariel", "persil", "lenor", "savo", "jar", "tablety do myčky", "myčk"), "prani.jpg"),
+    (("toaletní", "papír", "ubrousky", "šampon", "sprchový", "mýdlo", "zubní", "pasta", "deodorant", "plenk"), "hygiena.jpg"),
+    (("kočk", "pes", "psí", "granule", "kapsičk", "whiskas", "felix", "pedigree", "friskies"), "mazlicci.jpg"),
 ]
 
 FLYER_CONTAINER_SELECTORS = [
@@ -378,6 +400,11 @@ def upsert_offer(existing_offers: list[dict], offer_obj: dict) -> list[dict]:
     existing = next((o for o in existing_offers if o.get("id") == offer_obj["id"]), None)
     if existing:
         offer_obj["first_seen_at"] = existing.get("first_seen_at") or offer_obj["updated_at"]
+        image_url = existing.get("image_url")
+        if isinstance(image_url, str) and image_url.startswith(("http://", "https://")):
+            offer_obj["image_url"] = image_url
+            if "image_checked_at" in existing:
+                offer_obj["image_checked_at"] = existing["image_checked_at"]
     else:
         offer_obj["first_seen_at"] = offer_obj["updated_at"]
     filtered = [o for o in existing_offers if o.get("id") != offer_obj["id"]]
