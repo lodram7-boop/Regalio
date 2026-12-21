@@ -1804,6 +1804,7 @@
         { id: 'globus', name: 'Globus', bg: '#E65100', fg: '#FFFFFF', mark: 'G' },
         { id: 'jip', name: 'JIP', bg: '#D97706', fg: '#FFFFFF', mark: 'JIP' }
       ];
+      var FAVORITE_STORE_IDS = ['lidl', 'kaufland', 'penny', 'albert', 'billa'];
 
       function resolveStoreIdFromText(raw) {
         var s = String(raw || '').trim().toLowerCase();
@@ -2383,6 +2384,13 @@ var LS_CATALOG_CACHE = 'regalio_catalog_cache_v1';
     familyList: initialFamilyList,
     priceWatches: initialWatches,
     communityTips: (savedData && Array.isArray(savedData.communityTips)) ? savedData.communityTips : [],
+    communityFlames: (savedData && savedData.communityFlames && typeof savedData.communityFlames === 'object' && !Array.isArray(savedData.communityFlames)) ? savedData.communityFlames : {},
+    algoCache: { cooccurrence: {}, popular_keys: [] },
+    favoriteStores: (savedData && Array.isArray(savedData.favoriteStores)) ? savedData.favoriteStores : [],
+    onboardingStoresDone: Boolean(savedData && savedData.onboardingStoresDone),
+    favoriteStoresDraft: [],
+    userSignals: (savedData && Array.isArray(savedData.userSignals)) ? savedData.userSignals.slice(-150) : [],
+    personalizedOrderCache: null,
     recommendModalOpen: false,
     recommendSearch: '',
     recommendProductId: null,
@@ -2432,6 +2440,90 @@ var LS_CATALOG_CACHE = 'regalio_catalog_cache_v1';
         tourStep: 0
       };
 
+      function invalidatePersonalizedOrderCache() {
+        state.personalizedOrderCache = null;
+      }
+      var signalUploadSentAt = Object.create(null);
+
+      function extractProductKeywords(name) {
+        var normalized = String(name || '').normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase();
+        var seen = Object.create(null);
+        return normalized.split(/[^a-z0-9]+/).filter(function (word) {
+          if (word.length <= 3 || /^\d+(?:[.,]\d+)?(?:kg|g|ml|l|ks|cl|dl|mg)?$/i.test(word) || seen[word]) {
+            return false;
+          }
+          seen[word] = true;
+          return true;
+        });
+      }
+
+      function recordUserSignal(type, productOrId, extraStoreId) {
+        var weights = {
+          cart_add: 8,
+          watch_add: 7,
+          recommend: 6,
+          family_add: 5,
+          flame: 4,
+          flame_remove: -4,
+          search: 3,
+          detail_open: 2,
+          cart_remove: -2
+        };
+        if (!Object.prototype.hasOwnProperty.call(weights, type)) return;
+        var product = type === 'search'
+          ? null
+          : (productOrId && typeof productOrId === 'object'
+              ? productOrId
+              : getProductById(productOrId));
+        var signalName = type === 'search'
+          ? String(productOrId || '')
+          : (product ? product.name : '');
+        var stats = product ? getProductStats(product) : null;
+        var storeId = extraStoreId || (stats && stats.bestOffer ? stats.bestOffer.storeId : '');
+        var signal = {
+          type: type,
+          productId: product ? String(product.id) : '',
+          nameKey: extractProductKeywords(signalName).join(' '),
+          category: product ? String(product.category || '') : '',
+          storeId: storeId ? String(storeId) : '',
+          brand: product ? String(product.brand || '') : '',
+          weight: weights[type],
+          ts: Date.now()
+        };
+        state.userSignals = (Array.isArray(state.userSignals) ? state.userSignals : []).concat(signal).slice(-150);
+
+        var username = state.session ? String(state.session.username || '').trim() : '';
+        if (!username || (type === 'search' && signalName.trim().length < 3)) return;
+        var duplicateProductKey = signal.productId || signal.nameKey;
+        var uploadKey = [username, type, duplicateProductKey].join('|');
+        var now = Date.now();
+        if (now - (signalUploadSentAt[uploadKey] || 0) < 60000) return;
+        signalUploadSentAt[uploadKey] = now;
+        Object.keys(signalUploadSentAt).forEach(function (key) {
+          if (now - signalUploadSentAt[key] > 60000) delete signalUploadSentAt[key];
+        });
+
+        sbFetch('regalio_signals', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify({
+            user_key: username,
+            signal_type: type,
+            product_id: signal.productId || null,
+            name_key: signal.nameKey,
+            category: signal.category,
+            store_id: signal.storeId,
+            weight: signal.weight
+          })
+        }).then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+        }).catch(function (error) {
+          console.error('Chyba při ukládání signálu doporučení:', error);
+        });
+      }
+
       function isAdmin() {
         return Boolean(
           state.session &&
@@ -2470,6 +2562,10 @@ function extractCartProductsSnapshot() {
       familyList: state.familyList,
       priceWatches: state.priceWatches,
       communityTips: state.communityTips,
+      communityFlames: state.communityFlames,
+      favoriteStores: state.favoriteStores,
+      onboardingStoresDone: state.onboardingStoresDone,
+      userSignals: state.userSignals.slice(-150),
       cartViewMode: state.cartViewMode,
       shoppingMode: state.shoppingMode,
       catalogMode: state.catalogMode,
@@ -2549,22 +2645,23 @@ function pushRoomToSupabase(notify) {
             budget: state.budget,
             familyList: state.familyList,
             priceWatches: state.priceWatches,
-            communityTips: mergeCommunityTips(
-              serverPayload.communityTips,
-              (state.communityTips || []).filter(function (tip) {
-                return tip && (tip.audience !== 'family' || String(tip.roomCode || '') === String(targetRoom));
-              })
-            ),
+            reelLikedProductIds: state.reelLikedProductIds,
             updatedAt: new Date().toISOString()
           });
-          state.communityTips = roomPayload.communityTips;
+          if (targetRoom !== DEFAULT_ROOM) {
+            roomPayload.favoriteStores = state.favoriteStores;
+            roomPayload.onboardingStoresDone = state.onboardingStoresDone;
+            roomPayload.userSignals = state.userSignals.slice(-150);
+          }
+          delete roomPayload.communityTips;
+          delete roomPayload.communityFlames;
           if (Array.isArray(state.products) && state.products.length) {
             roomPayload.products = state.products;
           }
-          if (Array.isArray(state.rawScrapedOffers) && state.rawScrapedOffers.length) {
+          if (targetRoom !== DEFAULT_ROOM && Array.isArray(state.rawScrapedOffers) && state.rawScrapedOffers.length) {
             roomPayload.offers = state.rawScrapedOffers;
           }
-          if (state.rawFlyerSyncStatus) {
+          if (targetRoom !== DEFAULT_ROOM && state.rawFlyerSyncStatus) {
             roomPayload.flyer_sync_status = state.rawFlyerSyncStatus;
           }
           return sbFetch('regalio_rooms?on_conflict=room_code', {
@@ -2578,7 +2675,6 @@ function pushRoomToSupabase(notify) {
           });
         }).then(function (res) {
           if (!res.ok) throw new Error('HTTP ' + res.status);
-          if (targetRoom !== DEFAULT_ROOM) return syncCommunityTipsToSharedRoom();
           return null;
         }).then(function () {
           state.cloudLastText = 'Uloženo v Supabase (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
@@ -2589,32 +2685,66 @@ function pushRoomToSupabase(notify) {
         });
       }
 
-      function syncCommunityTipsToSharedRoom() {
-        return sbFetch('regalio_rooms?room_code=eq.' + encodeURIComponent(DEFAULT_ROOM) + '&select=payload', {
-          method: 'GET'
+      function fetchAllSupabaseRows(path, pageSize) {
+        var allRows = [];
+        var size = pageSize || 1000;
+        function fetchPage(offset) {
+          var separator = path.indexOf('?') >= 0 ? '&' : '?';
+          return sbFetch(path + separator + 'limit=' + size + '&offset=' + offset, {
+            method: 'GET'
+          }).then(function (response) {
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            return response.json();
+          }).then(function (rows) {
+            if (!Array.isArray(rows)) throw new Error('Neplatná odpověď Supabase.');
+            allRows = allRows.concat(rows);
+            if (rows.length < size) return allRows;
+            return fetchPage(offset + rows.length);
+          });
+        }
+        return fetchPage(0);
+      }
+
+      function mapCommunityTipRow(row) {
+        row = row || {};
+        var productId = String(row.product_id || '');
+        var createdAt = row.created_at || new Date().toISOString();
+        return {
+          id: String(row.id || ('tip_' + productId + '_' + createdAt)),
+          productId: productId,
+          authorUsername: String(row.username || row.author_username || row.user_key || ''),
+          authorName: String(row.author_name || row.display_name || row.username || 'Člen komunity'),
+          createdAt: createdAt,
+          reasons: Array.isArray(row.reasons) ? row.reasons : [],
+          note: String(row.note || ''),
+          audience: row.audience === 'family' ? 'family' : 'community',
+          roomCode: String(row.room_code || ''),
+          votes: 0,
+          voters: []
+        };
+      }
+
+      function saveCommunityTipToSupabase(tip) {
+        var username = state.session ? String(state.session.username || '') : '';
+        var row = {
+          product_id: String(tip.productId),
+          username: username || null,
+          author_name: String(tip.authorName || 'Člen komunity'),
+          audience: tip.audience === 'family' ? 'family' : 'community',
+          room_code: tip.audience === 'family' ? String(tip.roomCode || state.roomCode || DEFAULT_ROOM) : DEFAULT_ROOM,
+          reasons: Array.isArray(tip.reasons) ? tip.reasons : [],
+          note: String(tip.note || ''),
+          created_at: tip.createdAt || new Date().toISOString()
+        };
+        return sbFetch('regalio_community_tips', {
+          method: 'POST',
+          headers: { 'Prefer': 'return=minimal' },
+          body: JSON.stringify(row)
         }).then(function (response) {
           if (!response.ok) throw new Error('HTTP ' + response.status);
-          return response.json();
-        }).then(function (rows) {
-          var serverPayload = (Array.isArray(rows) && rows.length && rows[0].payload && typeof rows[0].payload === 'object')
-            ? rows[0].payload
-            : {};
-          var sharedTips = (state.communityTips || []).filter(function (tip) { return tip && tip.audience !== 'family'; });
-          var payload = Object.assign({}, serverPayload, {
-            communityTips: mergeCommunityTips(serverPayload.communityTips, sharedTips),
-            updatedAt: new Date().toISOString()
-          });
-          return sbFetch('regalio_rooms?on_conflict=room_code', {
-            method: 'POST',
-            headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
-            body: JSON.stringify([{
-              room_code: DEFAULT_ROOM,
-              payload: payload,
-              updated_at: new Date().toISOString()
-            }])
-          });
-        }).then(function (response) {
-          if (!response.ok) throw new Error('HTTP ' + response.status);
+        }).catch(function (error) {
+          console.error('Chyba při ukládání komunitního doporučení:', error);
+          showToast('Doporučení se nepodařilo synchronizovat; zůstalo uložené v zařízení.');
         });
       }
 
@@ -2637,9 +2767,43 @@ function pushRoomToSupabase(notify) {
               return res.ok ? res.json() : [];
             }).catch(function () { return []; });
 
-        return Promise.all([pShared, pUser]).then(function (pair) {
+        var pFlames = fetchAllSupabaseRows('regalio_flames?select=product_id,username', 1000)
+          .then(function (rows) { return { ok: true, rows: rows }; })
+          .catch(function (error) {
+            console.error('Chyba při načítání plamínků:', error);
+            return { ok: false, rows: [] };
+          });
+        var pTips = sbFetch('regalio_community_tips?order=created_at.desc&limit=200', {
+          method: 'GET'
+        }).then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.json();
+        }).then(function (rows) {
+          if (!Array.isArray(rows)) throw new Error('Neplatná odpověď Supabase.');
+          return { ok: true, rows: rows };
+        }).catch(function (error) {
+          console.error('Chyba při načítání komunitních doporučení:', error);
+          return { ok: false, rows: [] };
+        });
+        var pAlgoCache = sbFetch('regalio_algo_cache?cache_key=eq.global_v1&select=payload', {
+          method: 'GET'
+        }).then(function (response) {
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          return response.json();
+        }).then(function (rows) {
+          if (!Array.isArray(rows)) throw new Error('Neplatná odpověď Supabase.');
+          return { ok: true, rows: rows };
+        }).catch(function (error) {
+          console.error('Chyba při načítání cache doporučení:', error);
+          return { ok: false, rows: [] };
+        });
+
+        return Promise.all([pShared, pUser, pFlames, pTips, pAlgoCache]).then(function (pair) {
           var sharedRows = pair[0] || [];
           var userRows = pair[1] || [];
+          var flameResult = pair[2];
+          var tipResult = pair[3];
+          var algoResult = pair[4];
           state.cloudLastText = 'Připojeno k Supabase (' + new Date().toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) + ')';
 
           var mergedProducts = [];
@@ -2649,8 +2813,8 @@ var cleanedDemoFromDb = false;
         var mergedProducts = [];
         var sp = sharedRows[0].payload;
         var scrapedHistory = (sp.price_history && typeof sp.price_history === 'object') ? sp.price_history : {};
-        if (Array.isArray(sp.communityTips)) {
-          state.communityTips = mergeCommunityTips(state.communityTips, sp.communityTips);
+        if (Array.isArray(sp.reelLikedProductIds)) {
+          state.reelLikedProductIds = sp.reelLikedProductIds;
         }
         if (Array.isArray(sp.products) && sp.products.length) {
           mergedProducts = sp.products.filter(function (p) {
@@ -2676,10 +2840,71 @@ var cleanedDemoFromDb = false;
         rebuildProductIndex(state.products);
       }
 
+      if (flameResult.ok) {
+        var loadedFlames = {};
+        flameResult.rows.forEach(function (row) {
+          var productId = String(row && row.product_id || '');
+          var username = String(row && row.username || '');
+          if (!productId || !username || !getProductById(productId)) return;
+          if (!loadedFlames[productId]) loadedFlames[productId] = [];
+          if (loadedFlames[productId].indexOf(username) < 0) loadedFlames[productId].push(username);
+        });
+        state.communityFlames = loadedFlames;
+      } else {
+        var localFlames = {};
+        Object.keys(state.communityFlames || {}).forEach(function (productId) {
+          if (getProductById(productId) && Array.isArray(state.communityFlames[productId])) {
+            localFlames[productId] = state.communityFlames[productId].slice();
+          }
+        });
+        state.communityFlames = localFlames;
+      }
+
+      if (tipResult.ok) {
+        state.communityTips = tipResult.rows.map(mapCommunityTipRow).filter(function (tip) {
+          return getProductById(tip.productId) &&
+            (tip.audience === 'community' || tip.roomCode === String(state.roomCode || DEFAULT_ROOM));
+        });
+      } else {
+        state.communityTips = (state.communityTips || []).filter(function (tip) {
+          return tip && getProductById(tip.productId) &&
+            (tip.audience === 'community' || String(tip.roomCode || '') === String(state.roomCode || DEFAULT_ROOM));
+        });
+      }
+
+      if (algoResult.ok) {
+        var algoPayload = algoResult.rows.length && algoResult.rows[0].payload &&
+          typeof algoResult.rows[0].payload === 'object'
+          ? algoResult.rows[0].payload
+          : {};
+        state.algoCache = {
+          cooccurrence: algoPayload.cooccurrence && typeof algoPayload.cooccurrence === 'object' &&
+            !Array.isArray(algoPayload.cooccurrence)
+            ? algoPayload.cooccurrence
+            : {},
+          popular_keys: Array.isArray(algoPayload.popular_keys) ? algoPayload.popular_keys : []
+        };
+      }
+
       if (Array.isArray(userRows) && userRows.length && userRows[0].payload) {
         var up = userRows[0].payload;
-        if (Array.isArray(up.communityTips)) {
-          state.communityTips = mergeCommunityTips(state.communityTips, up.communityTips);
+        if (userRoom !== sharedRoom) {
+          if (Array.isArray(up.favoriteStores)) {
+            state.favoriteStores = up.favoriteStores.filter(function (storeId) {
+              return typeof storeId === 'string';
+            });
+          }
+          if (typeof up.onboardingStoresDone === 'boolean') {
+            state.onboardingStoresDone = up.onboardingStoresDone;
+          }
+          if (Array.isArray(up.userSignals)) {
+            state.userSignals = up.userSignals.slice(-150).filter(function (signal) {
+              return signal && typeof signal.type === 'string' && typeof signal.weight === 'number';
+            });
+          }
+        }
+        if (Array.isArray(up.reelLikedProductIds)) {
+          state.reelLikedProductIds = up.reelLikedProductIds;
         }
         if (Array.isArray(up.cart)) {
           state.cart = up.cart.filter(function (ci) {
@@ -2711,6 +2936,7 @@ var cleanedDemoFromDb = false;
         if (typeof up.budget === 'number') state.budget = up.budget;
       }
 
+      invalidatePersonalizedOrderCache();
       persistAll(cleanedDemoFromDb);
           render();
           if (showMsg) showToast('Společný katalog i data místnosti načteny ze Supabase');
@@ -3111,10 +3337,12 @@ var cleanedDemoFromDb = false;
             state.cart[idx].storeId = storeId;
             showToast('Obchod v košíku aktualizován');
           } else {
+            recordUserSignal('cart_remove', productId, state.cart[idx].storeId);
             state.cart.splice(idx, 1);
             showToast('Odebráno z košíku');
           }
         } else {
+          recordUserSignal('cart_add', productId, storeId);
           state.cart.push({ productId: productId, storeId: storeId, qty: 1, checked: false });
           showToast('Přidáno do košíku');
         }
@@ -3127,6 +3355,7 @@ var cleanedDemoFromDb = false;
         if (!item) return;
         item.qty += delta;
         if (item.qty <= 0) {
+          recordUserSignal('cart_remove', productId, item.storeId);
           state.cart = state.cart.filter(function (c) { return c.productId !== productId; });
           showToast('Odebráno z košíku');
         }
@@ -3171,6 +3400,7 @@ var cleanedDemoFromDb = false;
         var rounded = Math.round(targetPrice * 100) / 100;
         state.priceWatches = state.priceWatches.filter(function (w) { return w.productId !== productId; });
         state.priceWatches.unshift({ productId: productId, targetPrice: rounded, watchMin: true });
+        recordUserSignal('watch_add', prod);
         state.watchModalProductId = null;
         persistAll(true);
         syncAllCardControls();
@@ -3213,6 +3443,7 @@ var cleanedDemoFromDb = false;
             author: state.session ? state.session.displayName : 'Regalio',
             done: false
           });
+          recordUserSignal('family_add', qp);
           showToast('Uloženo do Rodinného seznamu');
         }
         persistAll(true);
@@ -3249,6 +3480,287 @@ var cleanedDemoFromDb = false;
           if (sa.deltaPct !== sb.deltaPct) return sa.deltaPct - sb.deltaPct;
           return sa.unitPrice - sb.unitPrice;
         });
+      }
+
+      function normalizeTasteValue(value) {
+        return String(value || '').normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim()
+          .replace(/\s+/g, ' ');
+      }
+
+      function buildUserTasteProfile() {
+        var profile = {
+          stores: Object.create(null),
+          categories: Object.create(null),
+          keywords: Object.create(null),
+          brands: Object.create(null),
+          cartKeywords: Object.create(null),
+          cartBrands: Object.create(null),
+          itemKeys: Object.create(null),
+          community: Object.create(null)
+        };
+        var now = Date.now();
+
+        function addWeight(map, key, weight) {
+          if (!key || !weight) return;
+          map[key] = (map[key] || 0) + weight;
+        }
+
+        function addProductPreference(product, weight, storeId) {
+          if (!product || !weight) return;
+          addWeight(profile.categories, String(product.category || ''), weight);
+          extractProductKeywords(product.name).forEach(function (keyword) {
+            addWeight(profile.keywords, keyword, weight);
+          });
+          var brandKey = normalizeTasteValue(product.brand);
+          addWeight(profile.brands, brandKey, weight);
+          if (storeId) addWeight(profile.stores, normalizeTasteValue(storeId), weight);
+        }
+
+        (state.userSignals || []).slice(-150).forEach(function (signal) {
+          if (!signal || typeof signal !== 'object') return;
+          var ts = typeof signal.ts === 'number' ? signal.ts : Date.parse(signal.ts);
+          var ageDays = isNaN(ts) ? 0 : Math.max(0, (now - ts) / 86400000);
+          var weight = Number(signal.weight) * Math.pow(0.5, ageDays / 21);
+          addWeight(profile.stores, normalizeTasteValue(signal.storeId), weight);
+          addWeight(profile.categories, String(signal.category || ''), weight);
+          extractProductKeywords(signal.nameKey).forEach(function (keyword) {
+            addWeight(profile.keywords, keyword, weight);
+          });
+          var signalItemKey = String(signal.nameKey || '').trim();
+          if (signalItemKey) profile.itemKeys[signalItemKey] = true;
+          addWeight(profile.brands, normalizeTasteValue(signal.brand), weight);
+        });
+
+        (state.cart || []).forEach(function (item) {
+          var product = item && getProductById(item.productId);
+          if (!product) return;
+          addProductPreference(product, 8, item.storeId);
+          var cartKeywords = extractProductKeywords(product.name);
+          cartKeywords.forEach(function (keyword) {
+            addWeight(profile.cartKeywords, keyword, 1);
+          });
+          var cartItemKey = cartKeywords.join(' ');
+          if (cartItemKey) profile.itemKeys[cartItemKey] = true;
+          var brandKey = normalizeTasteValue(product.brand);
+          addWeight(profile.cartBrands, brandKey, 1);
+        });
+
+        (state.priceWatches || []).forEach(function (watch) {
+          var product = watch && getProductById(watch.productId);
+          if (product) {
+            addProductPreference(product, 7, getProductStats(product).bestOffer.storeId);
+            var watchItemKey = extractProductKeywords(product.name).join(' ');
+            if (watchItemKey) profile.itemKeys[watchItemKey] = true;
+          }
+        });
+
+        (state.favoriteStores || []).forEach(function (storeId) {
+          addWeight(profile.stores, normalizeTasteValue(storeId), 12);
+        });
+        function communityFor(productId) {
+          var key = String(productId);
+          if (!profile.community[key]) {
+            profile.community[key] = {
+              voters: Object.create(null),
+              tipsCount: 0,
+              newestTipAt: 0
+            };
+          }
+          return profile.community[key];
+        }
+        var onlineFlames = state.communityFlames || {};
+        Object.keys(onlineFlames).forEach(function (productId) {
+          if (!getProductById(productId) || !Array.isArray(onlineFlames[productId])) return;
+          var productCommunity = communityFor(productId);
+          onlineFlames[productId].forEach(function (username) {
+            if (username) productCommunity.voters[String(username)] = true;
+          });
+        });
+        (state.communityTips || []).forEach(function (tip) {
+          if (!tip || !getProductById(tip.productId)) return;
+          var productCommunity = communityFor(tip.productId);
+          (Array.isArray(tip.voters) ? tip.voters : []).forEach(function (username) {
+            if (username) productCommunity.voters[String(username)] = true;
+          });
+          if (tip.audience !== 'family' || String(tip.roomCode || '') === String(state.roomCode || '')) {
+            productCommunity.tipsCount += 1;
+            var createdAt = Date.parse(tip.createdAt || '');
+            if (!isNaN(createdAt)) productCommunity.newestTipAt = Math.max(productCommunity.newestTipAt, createdAt);
+          }
+        });
+        return profile;
+      }
+
+      function scoreProductForUser(product, profile) {
+        if (!product) return { score: 0, reasonLabel: '', isDiscovery: false };
+        profile = profile || buildUserTasteProfile();
+        var stats = getProductStats(product);
+        var storeIds = (product.offers || []).map(function (offer) {
+          return normalizeTasteValue(offer.storeId);
+        });
+        var favoriteStoreId = (state.favoriteStores || []).find(function (storeId) {
+          return storeIds.indexOf(normalizeTasteValue(storeId)) >= 0;
+        });
+        var storePreference = storeIds.reduce(function (best, storeId) {
+          return Math.max(best, Number(profile.stores[storeId]) || 0);
+        }, 0);
+        var storeScore = Math.min(12, Math.max(0, storePreference));
+        var categoryScore = Math.min(10, Math.max(0, Number(profile.categories[product.category]) || 0));
+        var brandKey = normalizeTasteValue(product.brand);
+        var brandScore = Math.min(10, Math.max(0, Number(profile.brands[brandKey]) || 0));
+        var productKeywords = extractProductKeywords(product.name);
+        var keywordScore = productKeywords.reduce(function (sum, keyword) {
+          return sum + Math.max(0, Number(profile.keywords[keyword]) || 0);
+        }, 0);
+        keywordScore = Math.min(13, keywordScore);
+        var personalScore = storeScore + categoryScore + brandScore + keywordScore;
+        var productNameKey = productKeywords.join(' ');
+        var userItemKeys = profile.itemKeys || {};
+        var cooccurrence = state.algoCache && state.algoCache.cooccurrence &&
+          typeof state.algoCache.cooccurrence === 'object'
+          ? state.algoCache.cooccurrence
+          : {};
+        var rawAlgoScore = 0;
+        Object.keys(userItemKeys).forEach(function (userItemKey) {
+          if (userItemKey === productNameKey) return;
+          var relatedItems = cooccurrence[userItemKey];
+          if (!Array.isArray(relatedItems)) return;
+          relatedItems.forEach(function (related) {
+            if (related && String(related.k || '') === productNameKey) {
+              rawAlgoScore += Math.max(0, Number(related.s) || 0);
+            }
+          });
+        });
+        var algoScore = Math.min(25, rawAlgoScore);
+
+        var productCommunity = profile.community[String(product.id)] || {
+          voters: Object.create(null),
+          tipsCount: 0,
+          newestTipAt: 0
+        };
+        var flames = Object.keys(productCommunity.voters).length;
+        var tipsCount = productCommunity.tipsCount;
+        var newestTipAt = productCommunity.newestTipAt;
+        var ageHours = newestTipAt ? Math.max(0, (Date.now() - newestTipAt) / 3600000) : 0;
+        var hypeScore = Math.min(
+          17,
+          ((flames + 2 * tipsCount) / Math.pow(ageHours + 2, 1.3)) * 25
+        );
+        var priceScore = stats.deltaPct === 0 ? 18 : (stats.deltaPct <= 5 ? 10 : 0);
+        var score = personalScore + priceScore + hypeScore + algoScore;
+
+        var cartSimilarity = productKeywords.some(function (keyword) {
+          return profile.cartKeywords[keyword] > 0;
+        }) || Boolean(brandKey && profile.cartBrands[brandKey] > 0);
+        var categoryPreference = Number(profile.categories[product.category]) || 0;
+        var isDiscovery = categoryPreference < 5 && (stats.deltaPct === 0 || flames > 0);
+        var reasonLabel = '';
+        if (cartSimilarity && (keywordScore >= 4 || brandScore >= 4)) {
+          reasonLabel = 'Podobné tvému košíku';
+        } else if (algoScore > 0) {
+          reasonLabel = 'Lidé s podobným košíkem kupují';
+        } else if (favoriteStoreId) {
+          reasonLabel = 'Tvůj oblíbený obchod • ' + getStore(favoriteStoreId).name;
+        } else if (flames > 0 || tipsCount > 0) {
+          reasonLabel = '🔥 Hit komunity';
+        } else if (isDiscovery) {
+          reasonLabel = 'Tip k objevení';
+        } else if (stats.deltaPct === 0) {
+          reasonLabel = '0 % historické minimum';
+        }
+        return { score: score, reasonLabel: reasonLabel, isDiscovery: isDiscovery };
+      }
+
+      function getPersonalizedProducts(items, limit) {
+        var candidates = Array.isArray(items) ? items.filter(Boolean) : [];
+        var maxItems = Math.max(0, Number(limit) || 0);
+        if (!maxItems || !candidates.length) return [];
+
+        if (!state.personalizedOrderCache) {
+          var rankingCandidates = (state.products || []).filter(Boolean);
+          if (!rankingCandidates.length) rankingCandidates = candidates;
+          var profile = buildUserTasteProfile();
+          var cartIds = Object.create(null);
+          (state.cart || []).forEach(function (item) {
+            if (item && item.productId != null) cartIds[String(item.productId)] = true;
+          });
+          var scored = rankingCandidates.map(function (product, index) {
+            var result = scoreProductForUser(product, profile);
+            return {
+              product: product,
+              score: result.score,
+              isDiscovery: result.isDiscovery,
+              inCart: Boolean(cartIds[String(product.id)]),
+              index: index,
+              mainKeyword: extractProductKeywords(product.name)[0] || '',
+              category: String(product.category || '')
+            };
+          }).sort(function (left, right) {
+            if (left.inCart !== right.inCart) return left.inCart ? 1 : -1;
+            return right.score - left.score || left.index - right.index;
+          });
+
+          var selected = [];
+          var selectedIds = Object.create(null);
+          function canAdd(candidate, relaxKeyword, allowCart) {
+            if (selectedIds[String(candidate.product.id)]) return false;
+            if (candidate.inCart && !allowCart) return false;
+            var length = selected.length;
+            if (length >= 2 &&
+                selected[length - 1].category === candidate.category &&
+                selected[length - 2].category === candidate.category) return false;
+            if (!relaxKeyword && length &&
+                candidate.mainKeyword &&
+                selected[length - 1].mainKeyword === candidate.mainKeyword) return false;
+            return true;
+          }
+          function findCandidate(requireDiscovery, allowCart) {
+            for (var i = 0; i < scored.length; i++) {
+              if (requireDiscovery && !scored[i].isDiscovery) continue;
+              if (canAdd(scored[i], false, allowCart)) return scored[i];
+            }
+            for (var j = 0; j < scored.length; j++) {
+              if (requireDiscovery && !scored[j].isDiscovery) continue;
+              if (canAdd(scored[j], true, allowCart)) return scored[j];
+            }
+            return null;
+          }
+
+          while (selected.length < scored.length) {
+            var discoveryPosition = (selected.length + 1) % 5 === 0;
+            var next = findCandidate(discoveryPosition, false) ||
+              findCandidate(false, false) ||
+              findCandidate(discoveryPosition, true) ||
+              findCandidate(false, true);
+            if (!next) break;
+            selected.push(next);
+            selectedIds[String(next.product.id)] = true;
+          }
+          state.personalizedOrderCache = {
+            ids: selected.map(function (entry) { return String(entry.product.id); }),
+            profile: profile
+          };
+        }
+
+        var candidatesById = Object.create(null);
+        candidates.forEach(function (product) {
+          candidatesById[String(product.id)] = product;
+        });
+        var ordered = [];
+        var orderedIds = Object.create(null);
+        state.personalizedOrderCache.ids.forEach(function (productId) {
+          if (candidatesById[productId]) {
+            ordered.push(candidatesById[productId]);
+            orderedIds[productId] = true;
+          }
+        });
+        candidates.forEach(function (product) {
+          if (!orderedIds[String(product.id)]) ordered.push(product);
+        });
+        return ordered.slice(0, maxItems);
       }
 
       function getFilteredProducts() {
@@ -3868,7 +4380,7 @@ var cleanedDemoFromDb = false;
         );
       }
 
-      function renderProductCard(product, isFirstCard) {
+      function renderProductCard(product, isFirstCard, reasonLabel) {
         var stats = getProductStats(product);
         var best = stats.bestOffer;
         var store = getStore(best.storeId);
@@ -3895,6 +4407,9 @@ var mediaHtml = productImage
               '<span ' + (isFirstCard ? 'data-tour="badge"' : '') + ' class="delta-badge num ' + (stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + badgeText + '</span>' +
             '</div>' +
 
+            (reasonLabel
+              ? '<span style="display:inline-flex;align-self:flex-start;padding:4px 8px;border-radius:999px;background:var(--emerald-soft);color:#006C47;font-size:10px;font-weight:800;line-height:1.2;">' + esc(reasonLabel) + '</span>'
+              : '') +
             '<div class="card-media" data-detail-product="' + product.id + '">' + mediaHtml + brandBadgeHtml + '</div>' +
 
             '<h3 class="card-title" data-detail-product="' + product.id + '">' +
@@ -3920,9 +4435,9 @@ var mediaHtml = productImage
         );
       }
 
-function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelfKey, maxCards, showLoadMore) {
+function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelfKey, maxCards, showLoadMore, preserveOrder, reasonProfile, headerActionHtml) {
     if (!list.length) return '';
-    var sortedList = sortProductsList(list);
+    var sortedList = preserveOrder ? list.slice() : sortProductsList(list);
     var limit = maxCards || 8;
     var visibleList = sortedList.slice(0, limit);
     var remaining = Math.max(0, sortedList.length - visibleList.length);
@@ -3946,12 +4461,70 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
               '<p style="margin:1px 0 0;font-size:12px;color:var(--text-muted);">' + esc(subtitle) + '</p>' +
             '</div>' +
           '</div>' +
+          (headerActionHtml || '') +
         '</div>' +
         '<div class="shelf-track no-scrollbar" data-shelf-key="' + esc(shelfKey) + '">' +
-          visibleList.map(function (p, idx) { return renderProductCard(p, markFirst && idx === 0); }).join('') +
+          visibleList.map(function (p, idx) {
+            var reasonLabel = reasonProfile ? scoreProductForUser(p, reasonProfile).reasonLabel : '';
+            return renderProductCard(p, markFirst && idx === 0, reasonLabel);
+          }).join('') +
         '</div>' +
         loadMoreBtnHtml +
       '</section>'
+    );
+  }
+
+  function renderForYouShelf(items) {
+    var products = getPersonalizedProducts(items, 8);
+    var profile = state.personalizedOrderCache ? state.personalizedOrderCache.profile : buildUserTasteProfile();
+    return renderShelfSection(
+      'Pro tebe',
+      'Výběr podle tvých obchodů, košíku a hitů komunity',
+      'var(--emerald)',
+      products,
+      false,
+      'for-you',
+      8,
+      false,
+      true,
+      profile,
+      '<button type="button" data-action="refresh-personalized" class="btn btn-white btn-sm" aria-label="Obnovit doporučení" title="Obnovit doporučení">↻ Obnovit</button>'
+    );
+  }
+
+  function renderFavoriteStorePills(selectedStores, dataAttribute) {
+    return FAVORITE_STORE_IDS.map(function (storeId) {
+      var selected = selectedStores.indexOf(storeId) >= 0;
+      return '<button type="button" ' + dataAttribute + '="' + storeId + '" aria-pressed="' + (selected ? 'true' : 'false') + '" class="favorite-store-pill" style="padding:8px 12px;border:1px solid ' + (selected ? 'var(--emerald)' : 'var(--border-soft)') + ';border-radius:999px;background:' + (selected ? 'var(--emerald-soft)' : 'var(--bg-surface)') + ';color:' + (selected ? '#006C47' : 'var(--text-main)') + ';font:700 12px Inter, sans-serif;cursor:pointer;">' + esc(getStore(storeId).name) + '</button>';
+    }).join('');
+  }
+
+  function renderFavoriteStoresOnboarding() {
+    if (!state.session || state.onboardingStoresDone || state.favoriteStores.length || state.tourActive) return '';
+    return (
+      '<section class="surface-card" style="margin:12px auto 0;padding:14px 16px;max-width:1180px;border:1px solid var(--border-soft);">' +
+        '<div style="font-size:15px;font-weight:900;">Kde nejčastěji nakupuješ?</div>' +
+        '<div style="margin:3px 0 10px;font-size:12px;color:var(--text-muted);">Vyber obchody pro osobnější doporučení.</div>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px;">' +
+          renderFavoriteStorePills(state.favoriteStoresDraft, 'data-favorite-store') +
+        '</div>' +
+        '<div class="flex flex-wrap gap-2">' +
+          '<button type="button" data-action="save-fav-stores" class="btn btn-emerald btn-sm">Uložit výběr</button>' +
+          '<button type="button" data-action="skip-fav-stores" class="btn btn-white btn-sm">Přeskočit</button>' +
+        '</div>' +
+      '</section>'
+    );
+  }
+
+  function hasActiveCatalogFilter() {
+    return Boolean(
+      String(state.searchQuery || '').trim() ||
+      state.selectedStores.length > 0 ||
+      state.activeCategory !== 'all' ||
+      state.onlyBestPrices ||
+      state.onlyWatchedOnly ||
+      state.onlyInCart ||
+      state.maxPrice
     );
   }
 
@@ -3959,10 +4532,111 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
 
   function getVisibleCommunityTips() {
     return mergeCommunityTips(state.communityTips, []).filter(function (tip) {
-      return tip.audience !== 'family' || String(tip.roomCode || '') === String(state.roomCode || '');
+      return getProductById(tip.productId) &&
+        (tip.audience !== 'family' || String(tip.roomCode || '') === String(state.roomCode || ''));
     }).sort(function (left, right) {
-      var voteDifference = (Number(right.votes) || 0) - (Number(left.votes) || 0);
-      return voteDifference || String(right.createdAt || '').localeCompare(String(left.createdAt || ''));
+      var flameDifference = getProductFlameCount(right.productId) - getProductFlameCount(left.productId);
+      return flameDifference || String(right.createdAt || '').localeCompare(String(left.createdAt || ''));
+    });
+  }
+
+  function getProductFlameVoters(productId) {
+    var key = String(productId);
+    var voters = [];
+    var flameVoters = state.communityFlames && Array.isArray(state.communityFlames[key])
+      ? state.communityFlames[key]
+      : [];
+    flameVoters.forEach(function (username) {
+      username = String(username || '');
+      if (username && voters.indexOf(username) < 0) voters.push(username);
+    });
+    (state.communityTips || []).forEach(function (tip) {
+      if (!tip || String(tip.productId) !== key || !Array.isArray(tip.voters)) return;
+      tip.voters.forEach(function (username) {
+        username = String(username || '');
+        if (username && voters.indexOf(username) < 0) voters.push(username);
+      });
+    });
+    return voters;
+  }
+
+  function getProductFlameCount(productId) {
+    return getProductFlameVoters(productId).length;
+  }
+
+  function hasUserFlamedProduct(productId) {
+    var username = state.session ? String(state.session.username || '') : '';
+    return Boolean(username && getProductFlameVoters(productId).indexOf(username) >= 0);
+  }
+
+  function syncFlameButtonsInDom(productId) {
+    var key = String(productId);
+    var active = hasUserFlamedProduct(key);
+    var count = getProductFlameCount(key);
+    document.querySelectorAll('[data-reel-hot], [data-community-vote]').forEach(function (button) {
+      var reelId = button.getAttribute('data-reel-hot');
+      var communityId = button.getAttribute('data-community-vote');
+      if (reelId !== key && communityId !== key) return;
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      var countNode = button.querySelector('.num');
+      if (countNode) countNode.textContent = String(count);
+      if (reelId === key) button.classList.toggle('is-active', active);
+      if (communityId === key) {
+        button.style.background = active ? 'var(--emerald-soft)' : '';
+        button.style.color = active ? '#006C47' : '';
+        button.style.borderColor = active ? 'var(--emerald)' : '';
+      }
+    });
+  }
+
+  function toggleProductFlameOnline(productId) {
+    var product = getProductById(productId);
+    var username = state.session ? String(state.session.username || '') : '';
+    if (!product) return;
+    if (!username) {
+      showToast('Pro hlasování se přihlas do Regalio.');
+      return;
+    }
+
+    var key = String(productId);
+    var voters = getProductFlameVoters(key);
+    var alreadyFlamed = voters.indexOf(username) >= 0;
+    voters = voters.filter(function (name) { return name !== username; });
+    if (!alreadyFlamed) voters.push(username);
+    if (!state.communityFlames || typeof state.communityFlames !== 'object' || Array.isArray(state.communityFlames)) {
+      state.communityFlames = {};
+    }
+    if (voters.length) state.communityFlames[key] = voters;
+    else delete state.communityFlames[key];
+
+    recordUserSignal(alreadyFlamed ? 'flame_remove' : 'flame', product);
+    (state.communityTips || []).forEach(function (tip) {
+      if (!tip || String(tip.productId) !== key) return;
+      tip.voters = (Array.isArray(tip.voters) ? tip.voters : []).filter(function (name) {
+        return name !== username;
+      });
+      if (!alreadyFlamed) tip.voters.push(username);
+      tip.votes = tip.voters.length;
+    });
+    persistAll(false);
+    syncFlameButtonsInDom(key);
+    if (String(state.detailProductId || '') === key) renderModalsOnly();
+    var request = alreadyFlamed
+      ? sbFetch(
+          'regalio_flames?product_id=eq.' + encodeURIComponent(key) +
+            '&username=eq.' + encodeURIComponent(username),
+          { method: 'DELETE' }
+        )
+      : sbFetch('regalio_flames?on_conflict=product_id,username', {
+          method: 'POST',
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ product_id: key, username: username })
+        });
+    request.then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+    }).catch(function (error) {
+      console.error('Chyba při synchronizaci plamínku:', error);
+      showToast('Plamínek se nepodařilo synchronizovat.');
     });
   }
 
@@ -3993,27 +4667,6 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     };
   }
 
-  function castCommunityVote(tipId) {
-    var tip = (state.communityTips || []).find(function (entry) { return String(entry.id) === String(tipId); });
-    if (!tip) return;
-    var username = state.session ? String(state.session.username || '') : '';
-    if (!username) {
-      showToast('Pro hlasování se přihlas do Regalio.');
-      return;
-    }
-    tip.voters = Array.isArray(tip.voters) ? tip.voters : [];
-    if (tip.voters.indexOf(username) >= 0) {
-      showToast('Už jsi pro tento tip hlasoval/a.');
-      return;
-    }
-    var previousVotes = Number(tip.votes) || 0;
-    tip.voters.push(username);
-    tip.votes = Math.max(previousVotes, tip.voters.length - 1) + 1;
-    persistAll(true);
-    if (state.activeView === 'catalog') renderCatalogBody();
-    renderModalsOnly();
-  }
-
   function renderCommunityTipCard(tip) {
     var product = getProductById(tip.productId);
     if (!product) return '';
@@ -4023,8 +4676,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     var reasonsHtml = (Array.isArray(tip.reasons) ? tip.reasons : []).map(function (reason) {
       return '<span style="display:inline-flex;padding:3px 7px;border-radius:999px;background:var(--emerald-soft);color:#006C47;font-size:10px;font-weight:800;">' + esc(reason) + '</span>';
     }).join('');
-    var userName = state.session ? String(state.session.username || '') : '';
-    var alreadyVoted = userName && Array.isArray(tip.voters) && tip.voters.indexOf(userName) >= 0;
+    var alreadyVoted = hasUserFlamedProduct(product.id);
     return (
       '<article class="community-tip-card">' +
         '<div class="flex items-center justify-between gap-2">' +
@@ -4041,7 +4693,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         '</button>' +
         (tip.note ? '<p class="community-tip-note">' + esc(tip.note) + '</p>' : '') +
         '<div class="flex items-center gap-2" style="margin-top:auto;padding-top:8px;">' +
-          '<button type="button" data-community-vote="' + esc(tip.id) + '" aria-pressed="' + (alreadyVoted ? 'true' : 'false') + '" class="btn btn-white btn-sm" ' + (alreadyVoted ? 'disabled' : '') + '>🔥 <span class="num">' + (Number(tip.votes) || 0) + '</span></button>' +
+          '<button type="button" data-community-vote="' + esc(product.id) + '" aria-pressed="' + (alreadyVoted ? 'true' : 'false') + '" class="btn btn-white btn-sm" style="' + (alreadyVoted ? 'background:var(--emerald-soft);color:#006C47;border-color:var(--emerald);' : '') + '">🔥 <span class="num">' + getProductFlameCount(product.id) + '</span></button>' +
           buildPrimaryCartControlHtml(product, offer.storeId) +
         '</div>' +
       '</article>'
@@ -4125,7 +4777,13 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
   }
 
   function renderMobileWall() {
-    var items = getFilteredProducts().slice(0, state.visibleLimit || 24);
+    var allItems = getFilteredProducts();
+    var items = state.sortBy === 'score'
+      ? getPersonalizedProducts(allItems, state.visibleLimit || 24)
+      : allItems.slice(0, state.visibleLimit || 24);
+    var profile = state.sortBy === 'score' && state.personalizedOrderCache
+      ? state.personalizedOrderCache.profile
+      : buildUserTasteProfile();
     if (!items.length) {
       return '<main class="container" style="padding:24px 10px;text-align:center;"><div class="surface-card" style="padding:20px;font-size:13px;">Žádná nabídka neodpovídá filtrům.</div></main>';
     }
@@ -4139,8 +4797,8 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       var brandBadgeHtml = brandText && brandText.toLowerCase() !== String(store.name || '').trim().toLowerCase()
         ? '<span class="card-brand-badge">' + esc(brandText) + '</span>'
         : '';
-      var tips = getProductCommunityTips(product.id);
-      var votes = tips.reduce(function (sum, tip) { return sum + (Number(tip.votes) || 0); }, 0);
+      var votes = getProductFlameCount(product.id);
+      var reasonLabel = scoreProductForUser(product, profile).reasonLabel;
       var inCart = state.cart.find(function (item) { return item.productId === product.id; });
       var discountText = stats.deltaPct === 0 ? '0 %' : ('-' + stats.deltaPct + ' %');
       return (
@@ -4154,6 +4812,9 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
           '</div>' +
           '<div class="mobile-wall-content">' +
             '<h3 class="mobile-wall-title" data-detail-product="' + product.id + '">' + esc(product.name) + ' ' + esc(product.packLabel) + '</h3>' +
+            (reasonLabel
+              ? '<span style="display:inline-flex;align-self:flex-start;margin-top:3px;padding:4px 8px;border-radius:999px;background:var(--emerald-soft);color:#006C47;font-size:10px;font-weight:800;">' + esc(reasonLabel) + '</span>'
+              : '') +
             '<div class="mobile-wall-meta"><span>' + esc(store.name) + '</span><span class="num">🔥 ' + votes + '</span></div>' +
             '<div class="mobile-wall-price-row">' +
               '<span class="mobile-wall-price num">' + fmtPrice(best.price) + '</span>' +
@@ -4169,6 +4830,9 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     var remaining = Math.max(0, getFilteredProducts().length - items.length);
     return (
       '<main>' +
+        (state.sortBy === 'score'
+          ? '<div style="display:flex;justify-content:flex-end;padding:6px 10px 8px;"><button type="button" data-action="refresh-personalized" class="btn btn-white btn-sm" aria-label="Obnovit doporučení" title="Obnovit doporučení">↻ Obnovit doporučení</button></div>'
+          : '') +
         '<div class="mobile-wall-grid">' + cards + '</div>' +
         (remaining > 0
           ? '<div style="padding:0 10px 18px;"><button type="button" data-action="load-more" class="btn btn-white w-full">Zobrazit dalších ' + Math.min(24, remaining) + ' nabídky</button></div>'
@@ -4178,7 +4842,8 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
   }
 
   function renderMobileShelves() {
-    var items = getFilteredProducts().slice(0, state.visibleLimit || 24);
+    var allItems = getFilteredProducts();
+    var items = allItems.slice(0, state.visibleLimit || 24);
     if (!items.length) {
       return '<main class="mobile-reels"><div class="mobile-reel-card" style="height:auto;min-height:180px;justify-content:center;text-align:center;padding:20px;">Žádná nabídka neodpovídá filtrům.</div></main>';
     }
@@ -4189,8 +4854,8 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       var store = getStore(offer.storeId);
       var tips = getProductCommunityTips(product.id);
       var tip = tips[0] || null;
-      var liked = state.reelLikedProductIds.indexOf(product.id) >= 0;
-      var votes = tips.reduce(function (sum, entry) { return sum + (Number(entry.votes) || 0); }, 0) + (liked ? 1 : 0);
+      var liked = hasUserFlamedProduct(product.id);
+      var votes = getProductFlameCount(product.id);
       var isWatched = state.priceWatches.some(function (watch) { return watch.productId === product.id; });
       return (
         '<article class="mobile-reel-card" data-reel-product="' + product.id + '">' +
@@ -4225,12 +4890,15 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         '</article>'
       );
     }).join('');
-    return '<main class="mobile-reels">' + cards + '</main>';
+    var forYouShelf = hasActiveCatalogFilter() ? '' : renderForYouShelf(allItems);
+    return forYouShelf + '<main class="mobile-reels">' + cards + '</main>';
   }
 
   function renderCatalog() {
+    var favoriteStoresOnboarding = renderFavoriteStoresOnboarding();
     if (window.matchMedia('(max-width: 640px)').matches) {
-      return state.catalogMode === 'shelves' ? renderMobileShelves() : renderMobileWall();
+      var mobileCatalog = state.catalogMode === 'shelves' ? renderMobileShelves() : renderMobileWall();
+      return favoriteStoresOnboarding + mobileCatalog;
     }
     var items = getFilteredProducts();
     var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
@@ -4239,6 +4907,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
 
     if (!items.length) {
       return (
+        favoriteStoresOnboarding +
         '<main class="container" style="padding-top:20px;padding-bottom:36px;">' +
           communityTipsHtml +
           '<div class="surface-card" style="padding:24px;text-align:center;">' +
@@ -4251,18 +4920,11 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       );
     }
 
-    var hasActiveFilter = Boolean(
-      String(state.searchQuery || '').trim() ||
-      state.selectedStores.length > 0 ||
-      state.activeCategory !== 'all' ||
-      state.onlyBestPrices ||
-      state.onlyWatchedOnly ||
-      state.onlyInCart ||
-      state.maxPrice
-    );
+    var hasActiveFilter = hasActiveCatalogFilter();
 
     if (hasActiveFilter) {
       return (
+        favoriteStoresOnboarding +
         '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
           communityTipsHtml +
           renderShelfSection(
@@ -4288,10 +4950,13 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     var pantryItems = items.filter(function (p) {
       return p.category === 'pantry' || p.category === 'drugstore';
     });
+    var forYouShelf = renderForYouShelf(items);
 
     return (
+      favoriteStoresOnboarding +
       '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
         communityTipsHtml +
+        forYouShelf +
         renderShelfSection(
           'Nejlepší ceny (Historické minimum)',
           'Výběr z ' + bestItems.length + ' položek na nejnižší ceně • Řazeno: ' + currentSort.label,
@@ -4360,6 +5025,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       function renderAccountView() {
         var admin = isAdmin();
         var unreadFb = admin ? state.feedbackItems.filter(function (x) { return !x.resolved; }).length : 0;
+        var favoriteStorePills = renderFavoriteStorePills(state.favoriteStores, 'data-account-favorite-store');
 
         var watchesHtml = state.priceWatches.map(function (w) {
           var p = state.products.find(function (x) { return x.id === w.productId; });
@@ -4404,6 +5070,12 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
                 '</div>' +
               '</div>' +
             '</div>' +
+
+            '<section class="surface-card" style="padding:16px;">' +
+              '<h3 style="margin:0 0 4px;font-size:15.5px;font-weight:800;">Oblíbené obchody pro doporučení</h3>' +
+              '<p style="margin:0 0 10px;font-size:12px;color:var(--text-muted);">Pomáhají řadit osobní doporučení ve feedu.</p>' +
+              '<div style="display:flex;flex-wrap:wrap;gap:7px;">' + favoriteStorePills + '</div>' +
+            '</section>' +
 
             '<div class="surface-card" style="padding:16px;">' +
               '<div class="flex items-center justify-between gap-2 mb-2">' +
@@ -4702,8 +5374,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
               var reasons = (Array.isArray(tip.reasons) ? tip.reasons : []).map(function (reason) {
                 return '<span style="padding:2px 6px;border-radius:999px;background:var(--emerald-soft);color:#006C47;font-size:10px;font-weight:800;">' + esc(reason) + '</span>';
               }).join('');
-              var viewer = state.session ? String(state.session.username || '') : '';
-              var voted = viewer && Array.isArray(tip.voters) && tip.voters.indexOf(viewer) >= 0;
+              var voted = hasUserFlamedProduct(detailProduct.id);
               return (
                 '<article class="community-comment-card">' +
                   '<div class="flex items-center justify-between gap-2">' +
@@ -4712,7 +5383,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
                   '</div>' +
                   (reasons ? '<div class="flex flex-wrap gap-1" style="margin-top:5px;">' + reasons + '</div>' : '') +
                   '<p style="margin:6px 0 0;font-size:12px;line-height:1.4;color:var(--text-sec);">' + esc(tip.note || 'Doporučená akce z katalogu.') + '</p>' +
-                  '<button type="button" data-community-vote="' + esc(tip.id) + '" aria-pressed="' + (voted ? 'true' : 'false') + '" class="btn btn-white btn-sm" style="margin-top:7px;" ' + (voted ? 'disabled' : '') + '>🔥 <span class="num">' + (Number(tip.votes) || 0) + '</span></button>' +
+                  '<button type="button" data-community-vote="' + esc(detailProduct.id) + '" aria-pressed="' + (voted ? 'true' : 'false') + '" class="btn btn-white btn-sm" style="margin-top:7px;' + (voted ? 'background:var(--emerald-soft);color:#006C47;border-color:var(--emerald);' : '') + '">🔥 <span class="num">' + getProductFlameCount(detailProduct.id) + '</span></button>' +
                 '</article>'
               );
             }).join('');
@@ -5472,10 +6143,55 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         var target = ev.target;
         if (!target || typeof target.closest !== 'function') return;
 
-        var btn = target.closest('[data-action], [data-admin-tab], [data-store], [data-cat], [data-sort], [data-cart-toggle], [data-open-watch], [data-remove-watch], [data-watch-preset], [data-quick-family], [data-detail-product], [data-share-prod], [data-reel-hot], [data-reel-share], [data-del-offer], [data-del-product], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del], [data-recommend-pick], [data-recommend-reason], [data-recommend-audience], [data-community-vote]');
+        var btn = target.closest('[data-action], [data-admin-tab], [data-store], [data-favorite-store], [data-account-favorite-store], [data-cat], [data-sort], [data-cart-toggle], [data-open-watch], [data-remove-watch], [data-watch-preset], [data-quick-family], [data-detail-product], [data-share-prod], [data-reel-hot], [data-reel-share], [data-del-offer], [data-del-product], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del], [data-recommend-pick], [data-recommend-reason], [data-recommend-audience], [data-community-vote]');
 
         if (btn) {
           var action = btn.getAttribute('data-action');
+          if (action === 'refresh-personalized') {
+            invalidatePersonalizedOrderCache();
+            renderCatalogBody();
+            showToast('Doporučení aktualizována.');
+            return;
+          }
+          if (action === 'save-fav-stores') {
+            state.favoriteStores = (state.favoriteStoresDraft || []).filter(function (storeId, index, stores) {
+              return FAVORITE_STORE_IDS.indexOf(storeId) >= 0 && stores.indexOf(storeId) === index;
+            });
+            state.onboardingStoresDone = true;
+            state.favoriteStoresDraft = state.favoriteStores.slice();
+            invalidatePersonalizedOrderCache();
+            persistAll(true);
+            renderCatalogBody();
+            return;
+          }
+          if (action === 'skip-fav-stores') {
+            state.onboardingStoresDone = true;
+            state.favoriteStoresDraft = [];
+            persistAll(true);
+            renderCatalogBody();
+            return;
+          }
+          var favoriteStoreId = btn.getAttribute('data-favorite-store');
+          if (favoriteStoreId) {
+            var favoriteDraftIndex = state.favoriteStoresDraft.indexOf(favoriteStoreId);
+            if (favoriteDraftIndex >= 0) state.favoriteStoresDraft.splice(favoriteDraftIndex, 1);
+            else state.favoriteStoresDraft.push(favoriteStoreId);
+            renderCatalogBody();
+            return;
+          }
+          var accountFavoriteStoreId = btn.getAttribute('data-account-favorite-store');
+          if (accountFavoriteStoreId) {
+            var accountFavoriteIndex = state.favoriteStores.indexOf(accountFavoriteStoreId);
+            if (accountFavoriteIndex >= 0) state.favoriteStores.splice(accountFavoriteIndex, 1);
+            else state.favoriteStores.push(accountFavoriteStoreId);
+            state.onboardingStoresDone = true;
+            state.favoriteStoresDraft = state.favoriteStores.slice();
+            invalidatePersonalizedOrderCache();
+            persistAll(true);
+            render();
+            showToast('Oblíbené obchody uloženy – doporučení aktualizována');
+            return;
+          }
           if (action === 'toggle-more') {
             ev.stopPropagation();
             state.moreMenuOpen = !state.moreMenuOpen;
@@ -5512,11 +6228,12 @@ if (action === 'load-more') {
         state.onlyInCart = false;
         state.maxPrice = '';
         state.searchQuery = '';
+        lastRecordedSearchSignal = '';
         state.visibleLimit = 24;
         render();
         return;
       }
-      if (action === 'clear-search') { state.searchQuery = ''; state.visibleLimit = 24; render(); return; }
+      if (action === 'clear-search') { state.searchQuery = ''; lastRecordedSearchSignal = ''; state.visibleLimit = 24; render(); return; }
       if (action === 'toggle-best') { state.onlyBestPrices = !state.onlyBestPrices; state.visibleLimit = 24; render(); return; }
       if (action === 'toggle-watched-only') { state.onlyWatchedOnly = !state.onlyWatchedOnly; state.visibleLimit = 24; render(); return; }
       if (action === 'toggle-incart') { state.onlyInCart = !state.onlyInCart; state.visibleLimit = 24; render(); return; }
@@ -5702,11 +6419,7 @@ if (action === 'load-more') {
 
           var reelHotId = btn.getAttribute('data-reel-hot');
           if (reelHotId) {
-            var likedIndex = state.reelLikedProductIds.indexOf(reelHotId);
-            if (likedIndex >= 0) state.reelLikedProductIds.splice(likedIndex, 1);
-            else state.reelLikedProductIds.push(reelHotId);
-            persistAll(false);
-            renderCatalogBody();
+            toggleProductFlameOnline(reelHotId);
             return;
           }
 
@@ -5727,7 +6440,13 @@ if (action === 'load-more') {
           }
 
           var detailId = btn.getAttribute('data-detail-product');
-          if (detailId) { state.detailProductId = detailId; renderModalsOnly(); return; }
+          if (detailId) {
+            recordUserSignal('detail_open', detailId);
+            persistAll(false);
+            state.detailProductId = detailId;
+            renderModalsOnly();
+            return;
+          }
 
           var recommendPickId = btn.getAttribute('data-recommend-pick');
           if (recommendPickId) {
@@ -5753,7 +6472,7 @@ if (action === 'load-more') {
           }
 
           var communityVoteId = btn.getAttribute('data-community-vote');
-          if (communityVoteId) { castCommunityVote(communityVoteId); return; }
+          if (communityVoteId) { toggleProductFlameOnline(communityVoteId); return; }
 
           var spProdId = btn.getAttribute('data-share-prod');
           if (spProdId) { state.shareProductId = spProdId; renderModalsOnly(); return; }
@@ -5761,9 +6480,11 @@ if (action === 'load-more') {
           var delProdId = btn.getAttribute('data-del-offer');
           if (delProdId && isAdmin()) {
             var offerId = btn.getAttribute('data-offer-id');
-            var targetProd = state.products.find(function (p) { return p.id === delProdId; });
+            var targetProd = getProductById(delProdId);
             if (targetProd && targetProd.offers.length > 1) {
               targetProd.offers = targetProd.offers.filter(function (o) { return o.id !== offerId; });
+              delete targetProd._stats;
+              rebuildProductIndex(state.products);
               persistAll(true);
               render();
               showToast('Nabídka smazána');
@@ -5774,6 +6495,7 @@ if (action === 'load-more') {
           var delWholeProdId = btn.getAttribute('data-del-product');
           if (delWholeProdId && isAdmin()) {
             state.products = state.products.filter(function (p) { return p.id !== delWholeProdId; });
+            rebuildProductIndex(state.products);
             persistAll(true);
             render();
             showToast('Produkt odstraněn z katalogu');
@@ -5865,9 +6587,19 @@ if (action === 'load-more') {
       });
 
 var catalogFilterDebounceTimer = null;
+var lastRecordedSearchSignal = '';
   function scheduleCatalogFilterRender() {
     if (catalogFilterDebounceTimer) clearTimeout(catalogFilterDebounceTimer);
     catalogFilterDebounceTimer = setTimeout(function () {
+      var searchQuery = String(state.searchQuery || '').trim();
+      var normalizedSearch = normalizeTasteValue(searchQuery);
+      if (searchQuery.length >= 3 && normalizedSearch !== lastRecordedSearchSignal) {
+        recordUserSignal('search', searchQuery);
+        persistAll(false);
+        lastRecordedSearchSignal = normalizedSearch;
+      } else if (searchQuery.length < 3) {
+        lastRecordedSearchSignal = '';
+      }
       state.visibleLimit = 24;
       renderCatalogBody();
     }, 200);
@@ -5927,17 +6659,23 @@ var catalogFilterDebounceTimer = null;
             showToast('Nejprve vyber akci z katalogu.');
             return;
           }
-          state.communityTips = mergeCommunityTips(state.communityTips, [
-            makeCommunityTip(state.recommendProductId, state.recommendReasons, state.recommendNote, state.recommendAudience)
-          ]);
+          var newCommunityTip = makeCommunityTip(
+            state.recommendProductId,
+            state.recommendReasons,
+            state.recommendNote,
+            state.recommendAudience
+          );
+          recordUserSignal('recommend', selectedProduct);
+          state.communityTips = mergeCommunityTips(state.communityTips, [newCommunityTip]);
           state.recommendModalOpen = false;
           state.recommendSearch = '';
           state.recommendProductId = null;
           state.recommendReasons = [];
           state.recommendNote = '';
           state.recommendAudience = 'community';
-          persistAll(true);
+          persistAll(false);
           render();
+          saveCommunityTipToSupabase(newCommunityTip);
           showToast('Doporučení bylo sdíleno s komunitou.');
         } else if (ev.target.id === 'community-comment-form') {
           ev.preventDefault();
@@ -5947,10 +6685,10 @@ var catalogFilterDebounceTimer = null;
             showToast('Napiš krátký postřeh z prodejny.');
             return;
           }
-          state.communityTips = mergeCommunityTips(state.communityTips, [
-            makeCommunityTip(commentProductId, ['Osobní zkušenost'], commentNote, 'community')
-          ]);
-          persistAll(true);
+          var newCommentTip = makeCommunityTip(commentProductId, ['Osobní zkušenost'], commentNote, 'community');
+          state.communityTips = mergeCommunityTips(state.communityTips, [newCommentTip]);
+          persistAll(false);
+          saveCommunityTipToSupabase(newCommentTip);
           if (state.activeView === 'catalog') renderCatalogBody();
           renderModalsOnly();
           showToast('Postřeh přidán do komunity.');
