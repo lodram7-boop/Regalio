@@ -460,6 +460,43 @@ def prune_expired_offers(offers: list[dict], now_dt: datetime) -> list[dict]:
     return kept
 
 
+def prune_expired_community_data(
+    room_payload: dict, active_offers: list[dict]
+) -> tuple[int, int]:
+    active_ids = {str(offer.get("id")) for offer in active_offers if offer.get("id")}
+    active_names = {
+        str(offer.get("name") or "").strip().lower() for offer in active_offers
+    }
+
+    removed_tips = 0
+    community_tips = room_payload.get("communityTips")
+    if isinstance(community_tips, list):
+        kept_tips = [
+            tip
+            for tip in community_tips
+            if isinstance(tip, dict)
+            and (
+                str(tip.get("productId") or "") in active_ids
+                or str(tip.get("productName") or "").strip().lower() in active_names
+            )
+        ]
+        removed_tips = len(community_tips) - len(kept_tips)
+        room_payload["communityTips"] = kept_tips
+
+    removed_flames = 0
+    community_flames = room_payload.get("communityFlames")
+    if isinstance(community_flames, dict):
+        kept_flames = {
+            product_id: flames
+            for product_id, flames in community_flames.items()
+            if str(product_id) in active_ids
+        }
+        removed_flames = len(community_flames) - len(kept_flames)
+        room_payload["communityFlames"] = kept_flames
+
+    return removed_tips, removed_flames
+
+
 def dismiss_cookies(page):
     for label in ("Přijmout vše", "Souhlasím", "Povolit vše", "Accept all", "OK"):
         try:
@@ -688,6 +725,207 @@ def supabase_upsert_room_row(room_code: str, payload: dict, updated_at: str):
     r.raise_for_status()
 
 
+def cleanup_supabase_community_tables(active_offers: list[dict]):
+    try:
+        active_ids = {
+            str(offer.get("id"))
+            for offer in active_offers
+            if isinstance(offer, dict) and offer.get("id")
+        }
+        if not active_ids:
+            print("[Supabase] Čištění komunitních tabulek přeskočeno: žádné aktivní nabídky.")
+            return
+        if not supabase_ready():
+            print("[Supabase] Čištění komunitních tabulek přeskočeno: chybí konfigurace.")
+            return
+
+        headers = {
+            "apikey": SUPABASE_KEY,
+            "Authorization": f"Bearer {SUPABASE_KEY}",
+        }
+        base_url = f"{SUPABASE_URL}/rest/v1"
+        page_size = 1000
+
+        def fetch_rows(table: str, select: str) -> list[dict]:
+            rows = []
+            offset = 0
+            while True:
+                response = requests.get(
+                    f"{base_url}/{table}",
+                    params={
+                        "select": select,
+                        "limit": page_size,
+                        "offset": offset,
+                    },
+                    headers=headers,
+                    timeout=30,
+                )
+                response.raise_for_status()
+                page = response.json()
+                if not isinstance(page, list):
+                    raise ValueError(f"Neplatná odpověď z tabulky {table}.")
+                rows.extend(row for row in page if isinstance(row, dict))
+                if len(page) < page_size:
+                    break
+                offset += len(page)
+            return rows
+
+        def delete_product_ids(table: str, product_ids: list[str]):
+            for start in range(0, len(product_ids), 100):
+                batch = product_ids[start : start + 100]
+                value_filter = "in.(" + ",".join(json.dumps(value) for value in batch) + ")"
+                response = requests.delete(
+                    f"{base_url}/{table}",
+                    params={"product_id": value_filter},
+                    headers=headers,
+                    timeout=30,
+                )
+                response.raise_for_status()
+
+        flame_rows = fetch_rows("regalio_flames", "product_id")
+        inactive_flame_rows = [
+            row for row in flame_rows
+            if row.get("product_id") is not None
+            and str(row.get("product_id")) not in active_ids
+        ]
+        inactive_flame_ids = sorted({
+            str(row.get("product_id")) for row in inactive_flame_rows
+        })
+        delete_product_ids("regalio_flames", inactive_flame_ids)
+
+        tip_rows = fetch_rows("regalio_community_tips", "id,product_id")
+        inactive_tip_rows = [
+            row for row in tip_rows
+            if row.get("product_id") is not None
+            and str(row.get("product_id")) not in active_ids
+        ]
+        inactive_tip_product_ids = sorted({
+            str(row.get("product_id")) for row in inactive_tip_rows
+        })
+        delete_product_ids("regalio_community_tips", inactive_tip_product_ids)
+
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
+        response = requests.delete(
+            f"{base_url}/regalio_signals",
+            params={"created_at": f"lt.{cutoff}"},
+            headers=headers,
+            timeout=30,
+        )
+        response.raise_for_status()
+        print(
+            "[Supabase] Komunitní tabulky vyčištěny: "
+            f"{len(inactive_flame_rows)} plamínků, "
+            f"{len(inactive_tip_rows)} doporučení odstraněno, signály starší než 45 dní."
+        )
+    except Exception as exc:
+        print(f"[Supabase] Čištění komunitních tabulek selhalo: {exc}")
+
+
+def recompute_algo_cache(active_offers: list[dict], now_iso: str):
+    try:
+        if not supabase_ready():
+            print("[Supabase] Přepočet algoritmu přeskočen: chybí konfigurace.")
+            return
+
+        now_dt = parse_iso_dt(now_iso) or datetime.now(timezone.utc)
+        cutoff = (now_dt - timedelta(days=30)).isoformat()
+        headers = {
+            "apikey": SUPABASE_KEY,
+            "Authorization": f"Bearer {SUPABASE_KEY}",
+        }
+        response = requests.get(
+            f"{SUPABASE_URL}/rest/v1/regalio_signals",
+            params={
+                "select": "user_key,name_key,category,store_id,weight,created_at",
+                "created_at": f"gte.{cutoff}",
+                "order": "created_at.desc",
+                "limit": 5000,
+            },
+            headers=headers,
+            timeout=30,
+        )
+        response.raise_for_status()
+        rows = response.json()
+        if not isinstance(rows, list):
+            raise ValueError("Neplatná odpověď při načítání signálů.")
+
+        user_items: dict[str, dict[str, float]] = {}
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            user_key = str(row.get("user_key") or "").strip()
+            name_key = str(row.get("name_key") or "").strip()
+            if not user_key or not name_key:
+                continue
+            try:
+                weight = float(row.get("weight") or 0)
+            except (TypeError, ValueError):
+                continue
+            items = user_items.setdefault(user_key, {})
+            items[name_key] = items.get(name_key, 0.0) + weight
+
+        item_users: dict[str, int] = {}
+        cooccurrence_scores: dict[str, dict[str, int]] = {}
+        users_count = 0
+        for item_weights in user_items.values():
+            keys = sorted(key for key, weight in item_weights.items() if weight > 0)
+            if not keys:
+                continue
+            users_count += 1
+            for key in keys:
+                item_users[key] = item_users.get(key, 0) + 1
+                cooccurrence_scores.setdefault(key, {})
+            for index, key in enumerate(keys):
+                for other_key in keys[index + 1 :]:
+                    cooccurrence_scores[key][other_key] = (
+                        cooccurrence_scores[key].get(other_key, 0) + 1
+                    )
+                    other_scores = cooccurrence_scores.setdefault(other_key, {})
+                    other_scores[key] = other_scores.get(key, 0) + 1
+
+        cooccurrence = {
+            key: [
+                {"k": other_key, "s": score}
+                for other_key, score in sorted(
+                    related.items(), key=lambda item: (-item[1], item[0])
+                )[:8]
+            ]
+            for key, related in cooccurrence_scores.items()
+        }
+        popular_keys = [
+            {"k": key, "s": score}
+            for key, score in sorted(
+                item_users.items(), key=lambda item: (-item[1], item[0])
+            )[:50]
+        ]
+        payload = {
+            "cooccurrence": cooccurrence,
+            "popular_keys": popular_keys,
+            "users_count": users_count,
+            "updated_at": now_iso,
+        }
+        upsert_headers = {
+            **headers,
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=minimal",
+        }
+        response = requests.post(
+            f"{SUPABASE_URL}/rest/v1/regalio_algo_cache",
+            params={"on_conflict": "cache_key"},
+            headers=upsert_headers,
+            json={"cache_key": "global_v1", "payload": payload},
+            timeout=30,
+        )
+        response.raise_for_status()
+        print(
+            "[Supabase] Cache doporučení přepočítána: "
+            f"{len(item_users)} položek, {users_count} uživatelů, "
+            f"{len(rows)} signálů."
+        )
+    except Exception as exc:
+        print(f"[Supabase] Přepočet cache doporučení selhal: {exc}")
+
+
 def persist_progress(
     state: dict,
     room_payload: dict,
@@ -785,7 +1023,9 @@ def main():
     )
     existing_offer_count = len(existing_offers)
     existing_offers = prune_expired_offers(existing_offers, now_dt)
+    removed_tips, removed_flames = prune_expired_community_data(room_payload, existing_offers)
     print(f"Odstraněno prošlých nabídek po načtení: {existing_offer_count - len(existing_offers)}")
+    print(f"Odstraněno prošlých komunitních dat po načtení: {removed_tips} doporučení, {removed_flames} plamínků")
     price_history = (
         room_payload.get("price_history")
         if isinstance(room_payload.get("price_history"), dict)
@@ -1142,8 +1382,12 @@ def main():
 
     remaining_offer_count = len(existing_offers)
     existing_offers = prune_expired_offers(existing_offers, now_dt)
+    removed_tips, removed_flames = prune_expired_community_data(room_payload, existing_offers)
     print(f"Odstraněno prošlých nabídek před závěrečným uložením: {remaining_offer_count - len(existing_offers)}")
+    print(f"Odstraněno prošlých komunitních dat před závěrečným uložením: {removed_tips} doporučení, {removed_flames} plamínků")
     persist_progress(state, room_payload, existing_offers, price_history, added_or_updated, now_iso)
+    cleanup_supabase_community_tables(existing_offers)
+    recompute_algo_cache(existing_offers, now_iso)
     print(
         f"Hotovo. V této dávce: {len(batch_sources)}/{len(sources)}, "
         f"upraveno/přidáno: {added_or_updated} (celkem v nabídce: {len(existing_offers)})"
