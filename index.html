@@ -466,6 +466,7 @@
 
     .community-tips-track {
       display: flex;
+      align-items: flex-start;
       gap: 10px;
       overflow-x: auto;
       padding: 2px 2px 7px;
@@ -475,7 +476,8 @@
 
     .community-tip-card {
       flex: 0 0 270px;
-      min-height: 192px;
+      height: auto;
+      min-height: 0;
       display: flex;
       flex-direction: column;
       padding: 11px;
@@ -509,11 +511,26 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      flex-direction: column;
+      gap: 2px;
+      overflow: hidden;
+      padding: 2px;
       border-radius: 9px;
       border: 1px solid var(--border-soft);
       background: var(--bg-media);
       object-fit: cover;
       color: var(--text-muted);
+      font-size: 7px;
+      line-height: 1;
+      text-align: center;
+    }
+
+    .community-tip-image-fallback > span {
+      display: block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .community-tip-name,
@@ -909,6 +926,10 @@
         text-align: center;
         box-shadow: 0 1.5px 0 #121926;
       }
+      .mobile-wall-discount.is-action {
+        background: var(--bg-surface);
+        color: var(--text-main);
+      }
       .mobile-wall-content {
         min-height: 0;
         flex: 1;
@@ -1206,12 +1227,22 @@
 
     @media (min-width: 641px) {
       .shelf-track { gap: 15px; }
+      .desktop-wall-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+        gap: 15px;
+      }
+      .desktop-wall-grid > .product-card {
+        width: auto;
+        flex: none;
+      }
     }
 
     .product-card {
       flex: 0 0 242px;
       width: 242px;
-      height: 330px;
+      height: auto;
+      min-height: 330px;
       background-color: var(--bg-surface);
       border: 2px solid var(--border-strong);
       border-radius: 16px;
@@ -1230,7 +1261,8 @@
       .product-card {
         flex: 0 0 264px;
         width: 264px;
-        height: 330px;
+        height: auto;
+        min-height: 330px;
         padding: 13px;
         gap: 10px;
       }
@@ -1265,6 +1297,7 @@
     .card-media {
       width: 100%;
       height: 120px;
+      flex-shrink: 0;
       position: relative;
       border-radius: 11px;
       background-color: var(--bg-media);
@@ -2065,6 +2098,17 @@
         return n.toFixed(2).replace('.', ',') + ' Kč';
       }
 
+      function fmtItemsCount(n) {
+        var count = Math.max(0, Math.floor(Number(n) || 0));
+        var lastTwo = count % 100;
+        var lastDigit = count % 10;
+        if (count === 1) return count + ' položka';
+        if (lastTwo < 12 || lastTwo > 14) {
+          if (lastDigit >= 2 && lastDigit <= 4) return count + ' položky';
+        }
+        return count + ' položek';
+      }
+
       function getStore(storeId) {
         for (var i = 0; i < STORES.length; i++) {
           if (STORES[i].id === storeId) return STORES[i];
@@ -2318,6 +2362,8 @@ function getProductStats(product) {
         var histPrices = (Array.isArray(product.history) ? product.history : []).map(function (h) { return Number(h.price) || 0; }).filter(function (v) { return v > 0; });
         var offerPrices = offers.map(function (o) { return Number(o.price) || 0; }).filter(function (v) { return v > 0; });
         var allPrices = histPrices.concat(offerPrices);
+        var hasRealHistory = (Array.isArray(product.history) && product.history.length >= 2) ||
+          (Array.isArray(product.offers) && product.offers.length >= 2);
         var minPrice = allPrices.length ? Math.min.apply(null, allPrices) : bestOffer.price;
         var maxPrice = allPrices.length ? Math.max.apply(null, allPrices) : bestOffer.price;
         var deltaPct = minPrice > 0 ? Math.max(0, Math.round(((bestOffer.price - minPrice) / minPrice) * 100)) : 0;
@@ -2329,6 +2375,7 @@ function getProductStats(product) {
           minPrice: minPrice,
           maxPrice: maxPrice,
           deltaPct: deltaPct,
+          hasRealHistory: hasRealHistory,
           unitPrice: unitPrice,
           savings: savings
         };
@@ -4067,15 +4114,23 @@ var cleanedDemoFromDb = false;
         var cartCount = state.cart.reduce(function (sum, item) { return sum + (item.qty || 1); }, 0);
         var total = 0;
         var totalHigh = 0;
+        var cartStoreIds = {};
         state.cart.forEach(function (item) {
           var product = getProductById(item.productId);
           if (!product) return;
           var stats = getProductStats(product);
           var offer = product.offers.find(function (entry) { return entry.storeId === item.storeId; }) || stats.bestOffer;
+          cartStoreIds[offer.storeId] = true;
           total += offer.price * item.qty;
           totalHigh += stats.maxPrice * item.qty;
         });
         var savedMoney = Math.max(0, totalHigh - total);
+        var cartStoreCount = Object.keys(cartStoreIds).length;
+        var savingsHtml = savedMoney > 0
+          ? '<div style="margin-top:12px;padding:9px 10px;border-radius:10px;background:var(--emerald-soft);color:#006C47;font-size:12px;font-weight:800;">Ušetříš ' + fmtPrice(savedMoney) + '</div>'
+          : (cartStoreCount
+            ? '<div style="margin-top:12px;font-size:12px;color:var(--text-muted);font-weight:700;">Nákup ' + (cartStoreCount === 1 ? 'v ' : 've ') + cartStoreCount + ' ' + (cartStoreCount === 1 ? 'obchodě' : 'obchodech') + '</div>'
+            : '');
         var budgetPct = state.budget > 0 ? Math.min(100, Math.round((total / state.budget) * 100)) : 0;
         var watchRows = state.priceWatches.map(function (watch) {
           var product = getProductById(watch.productId);
@@ -4097,7 +4152,7 @@ var cleanedDemoFromDb = false;
           '<section class="desktop-sidebar-card" aria-labelledby="desktop-cart-title">' +
             '<div class="flex items-center justify-between gap-2">' +
               '<h2 id="desktop-cart-title">Můj košík &amp; Rozpočet</h2>' +
-              '<span class="num" style="font-size:12px;font-weight:800;color:var(--text-muted);">' + cartCount + ' položek</span>' +
+              '<span class="num" style="font-size:12px;font-weight:800;color:var(--text-muted);">' + fmtItemsCount(cartCount) + '</span>' +
             '</div>' +
             '<div style="margin-top:14px;">' +
               '<div style="font-size:11px;color:var(--text-muted);font-weight:700;">Celkem k zaplacení</div>' +
@@ -4113,7 +4168,7 @@ var cleanedDemoFromDb = false;
               '</div>' +
               '<div class="num" style="margin-top:5px;font-size:11px;color:var(--text-muted);">' + budgetPct + ' % rozpočtu</div>' +
             '</div>' +
-            '<div style="margin-top:12px;padding:9px 10px;border-radius:10px;background:var(--emerald-soft);color:#006C47;font-size:12px;font-weight:800;">Ušetříš ' + fmtPrice(savedMoney) + '</div>' +
+            savingsHtml +
             '<button type="button" data-action="open-cart" class="btn btn-emerald w-full" style="margin-top:12px;">Otevřít nákupní seznam</button>' +
           '</section>' +
           '<section class="desktop-sidebar-card" aria-labelledby="desktop-watch-title">' +
@@ -4263,7 +4318,16 @@ var cleanedDemoFromDb = false;
         var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
         var activeFiltersCount = state.selectedStores.length + (state.activeCategory !== 'all' ? 1 : 0) + (state.onlyBestPrices ? 1 : 0) + (state.onlyWatchedOnly ? 1 : 0) + (state.onlyInCart ? 1 : 0) + (state.maxPrice ? 1 : 0);
 
-        var storePills = STORES.map(function (st) {
+        var storesWithOffers = {};
+        (state.products || []).forEach(function (product) {
+          if (!product || !Array.isArray(product.offers)) return;
+          product.offers.forEach(function (offer) {
+            if (offer && offer.storeId) storesWithOffers[offer.storeId] = true;
+          });
+        });
+        var storePills = STORES.filter(function (st) {
+          return storesWithOffers[st.id] || state.selectedStores.indexOf(st.id) >= 0;
+        }).map(function (st) {
           var active = state.selectedStores.indexOf(st.id) >= 0;
           return (
             '<button type="button" data-store="' + st.id + '" class="store-chip ' + (active ? 'is-active' : '') + '">' +
@@ -4272,6 +4336,12 @@ var cleanedDemoFromDb = false;
             '</button>'
           );
         }).join('');
+
+        var catalogModeSwitch =
+          '<div class="desktop-only flex items-center gap-1" role="group" aria-label="Zobrazení katalogu" style="padding:3px;border-radius:11px;background:var(--bg-subtle);">' +
+            '<button type="button" data-action="nav-shelves" aria-pressed="' + (state.catalogMode === 'shelves' ? 'true' : 'false') + '" class="btn btn-sm ' + (state.catalogMode === 'shelves' ? 'btn-emerald' : 'btn-white') + '">Regály</button>' +
+            '<button type="button" data-action="nav-wall" aria-pressed="' + (state.catalogMode === 'wall' ? 'true' : 'false') + '" class="btn btn-sm ' + (state.catalogMode === 'wall' ? 'btn-emerald' : 'btn-white') + '">Feed</button>' +
+          '</div>';
 
         var sortPopover = state.sortMenuOpen
           ? '<div data-popover-box="1" class="opaque-popover" style="position:absolute;right:0;top:42px;width:300px;max-width:calc(100vw - 28px);padding:6px;display:flex;flex-direction:column;gap:3px;">' +
@@ -4354,6 +4424,7 @@ var cleanedDemoFromDb = false;
               '</div>' +
 
               '<div class="store-controls-row">' +
+                catalogModeSwitch +
                 '<button type="button" data-action="toggle-filters" class="btn btn-sm ' + (activeFiltersCount > 0 ? 'btn-emerald' : 'btn-white') + '">' +
                   SVG_ICONS.sliders +
                   '<span>Filtry</span>' +
@@ -4435,7 +4506,8 @@ var cleanedDemoFromDb = false;
         var brandBadgeHtml = brandText && brandText.toLowerCase() !== String(store.name || '').trim().toLowerCase()
           ? '<span class="card-brand-badge">' + esc(brandText) + '</span>'
           : '';
-        var badgeText = stats.deltaPct === 0 ? '0 %' : ('+' + stats.deltaPct + ' %');
+        var hasVerifiedMinimum = stats.hasRealHistory && stats.deltaPct === 0;
+        var badgeText = !stats.hasRealHistory ? 'Akce' : (hasVerifiedMinimum ? '0 %' : ('+' + stats.deltaPct + ' %'));
 
 var productImage = String(product.image || '').trim() || resolvePlaceholderImage(product.name, product.category);
 var mediaHtml = productImage
@@ -4444,13 +4516,13 @@ var mediaHtml = productImage
           : '<div class="card-media-fallback">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>';
 
         return (
-          '<article class="product-card ' + (stats.deltaPct === 0 ? 'is-best' : '') + '" data-card-product="' + product.id + '" data-best-store="' + best.storeId + '">' +
+          '<article class="product-card ' + (hasVerifiedMinimum ? 'is-best' : '') + '" data-card-product="' + product.id + '" data-best-store="' + best.storeId + '">' +
             '<div class="flex items-center justify-between gap-1-5">' +
               '<div class="flex items-center gap-1-5 min-w-0">' +
                 renderStoreBadge(best.storeId, 24) +
                 '<span class="truncate" style="font-size:11.5px;font-weight:800;text-transform:uppercase;letter-spacing:0.02em;">' + esc(store.name) + '</span>' +
               '</div>' +
-              '<span ' + (isFirstCard ? 'data-tour="badge"' : '') + ' class="delta-badge num ' + (stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + badgeText + '</span>' +
+              '<span ' + (isFirstCard ? 'data-tour="badge"' : '') + ' class="delta-badge num ' + (hasVerifiedMinimum ? 'delta-best' : 'delta-above') + '">' + badgeText + '</span>' +
             '</div>' +
 
             (reasonLabel
@@ -4459,7 +4531,7 @@ var mediaHtml = productImage
             '<div class="card-media" data-detail-product="' + product.id + '">' + mediaHtml + brandBadgeHtml + '</div>' +
 
             '<h3 class="card-title" data-detail-product="' + product.id + '">' +
-              esc(product.name) + ' <span style="color:var(--text-muted);font-weight:500;">(' + esc(product.packLabel) + ')</span>' +
+              esc(product.name) + ' <span style="color:var(--text-muted);font-weight:500;white-space:nowrap;">(' + esc(product.packLabel) + ')</span>' +
             '</h3>' +
 
             '<div ' + (isFirstCard ? 'data-tour="unit"' : '') + '>' +
@@ -4492,7 +4564,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     var loadMoreBtnHtml = (showLoadMore && remaining > 0)
       ? '<div style="margin-top:10px;text-align:center;">' +
           '<button type="button" data-action="load-more" class="btn btn-white w-full">' +
-            'Zobrazit dalších ' + nextBatch + ' položek (zbývá ' + remaining + ')' +
+            'Další nabídky: ' + fmtItemsCount(nextBatch) + ' (zbývá ' + fmtItemsCount(remaining) + ')' +
           '</button>' +
         '</div>'
       : '';
@@ -4729,6 +4801,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     var stats = getProductStats(product);
     var offer = stats.bestOffer;
     var store = getStore(offer.storeId);
+    var categoryName = getCategoryMeta(product.category).name;
     var reasonsHtml = (Array.isArray(tip.reasons) ? tip.reasons : []).map(function (reason) {
       return '<span style="display:inline-flex;padding:3px 7px;border-radius:999px;background:var(--emerald-soft);color:#006C47;font-size:10px;font-weight:800;">' + esc(reason) + '</span>';
     }).join('');
@@ -4741,14 +4814,16 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         '</div>' +
         (reasonsHtml ? '<div class="flex flex-wrap gap-1" style="margin-top:7px;">' + reasonsHtml + '</div>' : '') +
         '<button type="button" data-detail-product="' + product.id + '" class="community-tip-product">' +
-          (product.image ? '<img src="' + esc(product.image) + '" alt="" loading="lazy" decoding="async" />' : '<span class="community-tip-image-fallback">' + SVG_ICONS.tag + '</span>') +
+          (product.image
+            ? '<img src="' + esc(product.image) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'inline-flex\';" alt="" loading="lazy" decoding="async" /><span class="community-tip-image-fallback" style="display:none;">' + SVG_ICONS.tag + '<span>' + esc(categoryName) + '</span></span>'
+            : '<span class="community-tip-image-fallback">' + SVG_ICONS.tag + '<span>' + esc(categoryName) + '</span></span>') +
           '<span class="min-w-0 flex-1">' +
             '<strong class="community-tip-name">' + esc(product.name) + ' ' + esc(product.packLabel) + '</strong>' +
             '<span class="community-tip-offer">' + renderStoreBadge(offer.storeId, 20) + '<span>' + esc(store.name) + ' • ' + fmtPrice(offer.price) + '</span></span>' +
           '</span>' +
         '</button>' +
         (tip.note ? '<p class="community-tip-note">' + esc(tip.note) + '</p>' : '') +
-        '<div class="flex items-center gap-2" style="margin-top:auto;padding-top:8px;">' +
+        '<div class="flex items-center gap-2" style="margin-top:8px;">' +
           '<button type="button" data-community-vote="' + esc(product.id) + '" aria-pressed="' + (alreadyVoted ? 'true' : 'false') + '" class="btn btn-white btn-sm" style="' + (alreadyVoted ? 'background:var(--emerald-soft);color:#006C47;border-color:var(--emerald);' : '') + '">🔥 <span class="num">' + getProductFlameCount(product.id) + '</span></button>' +
           buildPrimaryCartControlHtml(product, offer.storeId) +
         '</div>' +
@@ -4765,7 +4840,6 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
             '<h2 id="community-tips-title" style="margin:0;font-size:16px;font-weight:900;">Žhavé tipy komunity</h2>' +
             '<p style="margin:2px 0 0;font-size:11px;color:var(--text-muted);">Ověřené tipy a zkušenosti z prodejen</p>' +
           '</div>' +
-          '<button type="button" data-action="open-recommend" class="btn btn-coral btn-sm">Doporučit akci</button>' +
         '</div>' +
         (tips.length
           ? '<div class="community-tips-track no-scrollbar">' + tips.map(renderCommunityTipCard).join('') + '</div>'
@@ -4810,13 +4884,17 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       var offer = match.stats.bestOffer;
       var isSelected = String(state.recommendProductId || '') === String(product.id);
       var store = getStore(offer.storeId);
+      var hasVerifiedMinimum = match.stats.hasRealHistory && match.stats.deltaPct === 0;
+      var recommendationBadge = !match.stats.hasRealHistory
+        ? 'Akce'
+        : (hasVerifiedMinimum ? '0 % min.' : '+' + match.stats.deltaPct + ' %');
       return (
         '<button type="button" data-recommend-pick="' + product.id + '" aria-pressed="' + (isSelected ? 'true' : 'false') + '" class="recommend-product-result ' + (isSelected ? 'is-selected' : '') + '">' +
           (product.image
             ? '<img src="' + esc(product.image) + '" alt="" loading="lazy" decoding="async" />'
             : '<span class="recommend-product-image-fallback">' + SVG_ICONS.tag + '</span>') +
           '<span class="min-w-0 flex-1">' +
-            '<span class="flex items-center justify-between gap-1"><span class="recommend-product-store">' + esc(store.name) + ' • do ' + esc(offer.validTo || '20. 12.') + '</span><span class="delta-badge num ' + (match.stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + (match.stats.deltaPct === 0 ? '0 % min.' : '+' + match.stats.deltaPct + ' %') + '</span></span>' +
+            '<span class="flex items-center justify-between gap-1"><span class="recommend-product-store">' + esc(store.name) + ' • do ' + esc(offer.validTo || '20. 12.') + '</span><span class="delta-badge num ' + (hasVerifiedMinimum ? 'delta-best' : 'delta-above') + '">' + recommendationBadge + '</span></span>' +
             '<strong class="recommend-product-name">' + esc(product.name) + ' ' + esc(product.packLabel) + '</strong>' +
             '<span class="num recommend-product-price">' + fmtPrice(offer.price) + '</span>' +
           '</span>' +
@@ -4830,6 +4908,36 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     return getVisibleCommunityTips().filter(function (tip) {
       return String(tip.productId) === String(productId);
     });
+  }
+
+  function renderDesktopWall() {
+    var allItems = getFilteredProducts();
+    var items = state.sortBy === 'score'
+      ? getPersonalizedProducts(allItems, state.visibleLimit || 24)
+      : allItems.slice(0, state.visibleLimit || 24);
+    var profile = state.sortBy === 'score' && state.personalizedOrderCache
+      ? state.personalizedOrderCache.profile
+      : buildUserTasteProfile();
+    if (!items.length) {
+      return '<main class="container" style="padding:24px 10px;text-align:center;"><div class="surface-card" style="padding:20px;font-size:13px;">Žádná nabídka neodpovídá filtrům.</div></main>';
+    }
+
+    var cards = items.map(function (product, index) {
+      var reasonLabel = state.sortBy === 'score' ? scoreProductForUser(product, profile).reasonLabel : '';
+      return renderProductCard(product, index === 0, reasonLabel);
+    }).join('');
+    var remaining = Math.max(0, allItems.length - items.length);
+    return (
+      '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
+        (state.sortBy === 'score'
+          ? '<div style="display:flex;justify-content:flex-end;padding:0 0 10px;"><button type="button" data-action="refresh-personalized" class="btn btn-white btn-sm" aria-label="Obnovit doporučení" title="Obnovit doporučení">↻ Obnovit doporučení</button></div>'
+          : '') +
+        '<div class="desktop-wall-grid">' + cards + '</div>' +
+        (remaining > 0
+          ? '<div style="margin-top:14px;"><button type="button" data-action="load-more" class="btn btn-white w-full">Další nabídky: ' + fmtItemsCount(Math.min(24, remaining)) + '</button></div>'
+          : '') +
+      '</main>'
+    );
   }
 
   function renderMobileWall() {
@@ -4853,17 +4961,18 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       var brandBadgeHtml = brandText && brandText.toLowerCase() !== String(store.name || '').trim().toLowerCase()
         ? '<span class="card-brand-badge">' + esc(brandText) + '</span>'
         : '';
+      var hasVerifiedMinimum = stats.hasRealHistory && stats.deltaPct === 0;
       var votes = getProductFlameCount(product.id);
       var reasonLabel = scoreProductForUser(product, profile).reasonLabel;
       var inCart = state.cart.find(function (item) { return item.productId === product.id; });
-      var discountText = stats.deltaPct === 0 ? '0 %' : ('-' + stats.deltaPct + ' %');
+      var discountText = !stats.hasRealHistory ? 'Akce' : (hasVerifiedMinimum ? '0 %' : ('-' + stats.deltaPct + ' %'));
       return (
         '<article class="mobile-wall-card" data-card-product="' + product.id + '" data-best-store="' + best.storeId + '">' +
           '<div class="mobile-wall-media" data-detail-product="' + product.id + '">' +
             '<img src="' + esc(productImage) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="lazy" decoding="async" />' +
             '<div class="card-media-fallback" style="display:none;">' + SVG_ICONS.tag + '</div>' +
             '<span class="mobile-wall-store">' + renderStoreBadge(best.storeId, 22) + '</span>' +
-            '<span class="mobile-wall-discount num">' + discountText + '</span>' +
+            '<span class="mobile-wall-discount num ' + (!stats.hasRealHistory ? 'is-action' : '') + '">' + discountText + '</span>' +
             brandBadgeHtml +
           '</div>' +
           '<div class="mobile-wall-content">' +
@@ -4891,7 +5000,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
           : '') +
         '<div class="mobile-wall-grid">' + cards + '</div>' +
         (remaining > 0
-          ? '<div style="padding:0 10px 18px;"><button type="button" data-action="load-more" class="btn btn-white w-full">Zobrazit dalších ' + Math.min(24, remaining) + ' nabídky</button></div>'
+          ? '<div style="padding:0 10px 18px;"><button type="button" data-action="load-more" class="btn btn-white w-full">Další nabídky: ' + fmtItemsCount(Math.min(24, remaining)) + '</button></div>'
           : '') +
       '</main>'
     );
@@ -4912,6 +5021,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       var tip = tips[0] || null;
       var liked = hasUserFlamedProduct(product.id);
       var votes = getProductFlameCount(product.id);
+      var hasVerifiedMinimum = stats.hasRealHistory && stats.deltaPct === 0;
       var isWatched = state.priceWatches.some(function (watch) { return watch.productId === product.id; });
       return (
         '<article class="mobile-reel-card" data-reel-product="' + product.id + '">' +
@@ -4928,7 +5038,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
             '</div>' +
             '<h2 class="mobile-reel-title">' + esc(product.name) + ' ' + esc(product.packLabel) + '</h2>' +
             '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;"><span class="mobile-reel-price num">' + fmtPrice(offer.price) + '</span>' +
-              '<span class="delta-badge num ' + (stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + (stats.deltaPct === 0 ? '0 % min.' : '+' + stats.deltaPct + ' %') + '</span>' +
+              '<span class="delta-badge num ' + (hasVerifiedMinimum ? 'delta-best' : 'delta-above') + '">' + (!stats.hasRealHistory ? 'Akce' : (hasVerifiedMinimum ? '0 % min.' : '+' + stats.deltaPct + ' %')) + '</span>' +
             '</div>' +
             (tip
               ? '<p class="mobile-reel-tip">„' + esc(tip.note || ((Array.isArray(tip.reasons) ? tip.reasons : []).join(', ')) || 'Komunitní tip') + '“<br><strong>' + esc(tip.authorName || 'Člen komunity') + '</strong></p>'
@@ -4956,6 +5066,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       var mobileCatalog = state.catalogMode === 'shelves' ? renderMobileShelves() : renderMobileWall();
       return favoriteStoresOnboarding + mobileCatalog;
     }
+    if (state.catalogMode === 'wall') return favoriteStoresOnboarding + renderDesktopWall();
     var items = getFilteredProducts();
     var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
     var mainLimit = state.visibleLimit || 24;
@@ -4984,7 +5095,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         '<main class="container" style="padding-top:16px;padding-bottom:40px;">' +
           communityTipsHtml +
           renderShelfSection(
-            'Nalezené nabídky (' + items.length + ' položek)',
+            'Nalezené nabídky (' + fmtItemsCount(items.length) + ')',
             'Zobrazeno ' + Math.min(mainLimit, items.length) + ' z ' + items.length + ' • Řazeno: ' + currentSort.label,
             'var(--emerald)',
             items,
@@ -4997,7 +5108,11 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       );
     }
 
-    var bestItems = items.filter(function (p) { return getProductStats(p).deltaPct === 0; });
+    var bestItems = items.filter(function (p) {
+      return getProductStats(p).deltaPct === 0;
+    }).sort(function (left, right) {
+      return Number(getProductStats(right).hasRealHistory) - Number(getProductStats(left).hasRealHistory);
+    });
     var dairyItems = items.filter(function (p) { return p.category === 'dairy'; });
     var meatItems = items.filter(function (p) { return p.category === 'meat'; });
     var freshBakeryItems = items.filter(function (p) {
@@ -5015,17 +5130,18 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         forYouShelf +
         renderShelfSection(
           'Nejlepší ceny (Historické minimum)',
-          'Výběr z ' + bestItems.length + ' položek na nejnižší ceně • Řazeno: ' + currentSort.label,
+          'Výběr: ' + fmtItemsCount(bestItems.length) + ' na nejnižší ceně • Řazeno: ' + currentSort.label,
           'var(--emerald)',
           bestItems,
           true,
           'best',
           8,
-          false
+          false,
+          true
         ) +
         renderShelfSection(
           'Všechny akční regály & srovnání',
-          'Zobrazeno ' + Math.min(mainLimit, items.length) + ' z ' + items.length + ' položek • Řazeno: ' + currentSort.label,
+          'Zobrazeno ' + Math.min(mainLimit, items.length) + ' / ' + fmtItemsCount(items.length) + ' • Řazeno: ' + currentSort.label,
           'var(--coral)',
           items,
           bestItems.length === 0,
@@ -5035,7 +5151,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         ) +
         renderShelfSection(
           'Mléčné výrobky & vejce',
-          'Porovnání cen za kilogram, litr a kus (' + dairyItems.length + ' položek)',
+          'Porovnání cen za kilogram, litr a kus (' + fmtItemsCount(dairyItems.length) + ')',
           'var(--emerald)',
           dairyItems,
           false,
@@ -5045,7 +5161,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         ) +
         renderShelfSection(
           'Maso, uzeniny & ryby',
-          'Čerstvé maso a ryby z aktuálních akcí (' + meatItems.length + ' položek)',
+          'Čerstvé maso a ryby z aktuálních akcí (' + fmtItemsCount(meatItems.length) + ')',
           'var(--coral)',
           meatItems,
           false,
@@ -5055,7 +5171,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         ) +
         renderShelfSection(
           'Ovoce, zelenina & pečivo',
-          'Každodenní čerstvý nákup (' + freshBakeryItems.length + ' položek)',
+          'Každodenní čerstvý nákup (' + fmtItemsCount(freshBakeryItems.length) + ')',
           'var(--amber)',
           freshBakeryItems,
           false,
@@ -5065,7 +5181,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         ) +
         renderShelfSection(
           'Trvanlivé potraviny & nápoje',
-          'Zásoby do spíže a výběrová káva (' + pantryItems.length + ' položek)',
+          'Zásoby do spíže a výběrová káva (' + fmtItemsCount(pantryItems.length) + ')',
           'var(--emerald)',
           pantryItems,
           false,
@@ -5363,9 +5479,10 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
             var detailBest = detailStats.bestOffer;
             var detailStore = getStore(detailBest.storeId);
             var detailUnitPrice = detailStats.unitPrice;
-            var detailDelta = detailStats.deltaPct === 0
-              ? '0 % • Historické min.'
-              : '+' + detailStats.deltaPct + ' %';
+            var detailHasVerifiedMinimum = detailStats.hasRealHistory && detailStats.deltaPct === 0;
+            var detailDelta = !detailStats.hasRealHistory
+              ? 'Akce'
+              : (detailHasVerifiedMinimum ? '0 % • Historické min.' : '+' + detailStats.deltaPct + ' %');
             var detailHistory = (Array.isArray(detailProduct.history) ? detailProduct.history : [])
               .map(function (h) { return { date: h.date || '', price: Number(h.price) || 0 }; })
               .filter(function (h) { return h.price > 0; });
@@ -5466,7 +5583,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
                           '<div class="flex items-center gap-2 flex-wrap mb-2">' +
                             renderStoreBadge(detailBest.storeId, 26) +
                             '<strong style="font-size:13px;">' + esc(detailStore.name) + '</strong>' +
-                            '<span class="delta-badge num ' + (detailStats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + detailDelta + '</span>' +
+                            '<span class="delta-badge num ' + (detailHasVerifiedMinimum ? 'delta-best' : 'delta-above') + '">' + detailDelta + '</span>' +
                           '</div>' +
                           '<h3 style="margin:0 0 4px;font-size:20px;line-height:1.25;font-weight:800;">' + esc(detailProduct.name) + ' ' + esc(detailProduct.packLabel) + '</h3>' +
                           '<div style="font-size:13px;color:var(--text-muted);font-weight:700;">' + esc(detailProduct.packLabel) + ' • platí do ' + esc(detailBest.validTo || '20. 12.') + '</div>' +
@@ -5839,7 +5956,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
                 '<div class="flex items-center justify-between gap-2 mb-1">' +
                   '<div class="flex items-center gap-2">' +
                     renderStoreBadge(sId, 24) +
-                    '<span><strong style="font-size:13.5px;">' + esc(store.name) + '</strong><span style="display:block;font-size:10px;color:var(--text-muted);">' + storeCount + ' položek</span></span>' +
+                    '<span><strong style="font-size:13.5px;">' + esc(store.name) + '</strong><span style="display:block;font-size:10px;color:var(--text-muted);">' + fmtItemsCount(storeCount) + '</span></span>' +
                   '</div>' +
                   '<span class="num" style="font-size:12px;font-weight:700;color:var(--text-sec);">' + fmtPrice(storeSum) + '</span>' +
                 '</div>' +
