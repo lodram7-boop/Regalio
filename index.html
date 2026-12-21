@@ -850,6 +850,275 @@
       box-shadow: 0 2px 0 #121926;
     }
 
+    @media (max-width: 640px) {
+      .catalog-desktop-layout { display: block; }
+      .catalog-desktop-layout > .desktop-sidebar { display: none; }
+      .mobile-wall-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 10px 10px 18px;
+      }
+      .mobile-wall-card {
+        position: relative;
+        min-width: 0;
+        height: 278px;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg-surface);
+        border: 1.5px solid var(--border-strong);
+        border-radius: 14px;
+        overflow: hidden;
+        box-shadow: 0 2px 0 var(--border-strong);
+      }
+      .mobile-wall-media {
+        position: relative;
+        height: 132px;
+        background: var(--bg-media);
+        border-bottom: 1px solid var(--border-soft);
+        overflow: hidden;
+      }
+      .mobile-wall-media img {
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+      }
+      .mobile-wall-store {
+        position: absolute;
+        left: 6px;
+        top: 6px;
+        padding: 2px;
+        border-radius: 999px;
+        border: 1.5px solid #121926;
+        background: #FFFFFF;
+        box-shadow: 0 1.5px 0 #121926;
+      }
+      .mobile-wall-discount {
+        position: absolute;
+        right: 6px;
+        top: 6px;
+        min-width: 42px;
+        padding: 3px 6px;
+        border-radius: 999px;
+        border: 1.5px solid #121926;
+        background: var(--emerald);
+        color: #FFFFFF;
+        font-size: 10.5px;
+        font-weight: 900;
+        text-align: center;
+        box-shadow: 0 1.5px 0 #121926;
+      }
+      .mobile-wall-content {
+        min-height: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        padding: 8px;
+      }
+      .mobile-wall-title {
+        min-height: 34px;
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.28;
+        font-weight: 800;
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .mobile-wall-price-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        margin-top: auto;
+      }
+      .mobile-wall-price {
+        color: #006C47;
+        font-size: 16px;
+        font-weight: 900;
+        line-height: 1;
+      }
+      .mobile-wall-plus {
+        width: 34px;
+        height: 34px;
+        flex: 0 0 34px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border: 1.5px solid #121926;
+        border-radius: 9px;
+        background: var(--coral);
+        color: #FFFFFF;
+        font-size: 22px;
+        font-weight: 900;
+        box-shadow: 0 2px 0 #121926;
+      }
+      .mobile-wall-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-top: 5px;
+        color: var(--text-muted);
+        font-size: 9.5px;
+        font-weight: 700;
+      }
+      .mobile-reels {
+        --bg-page: #F6F8FA;
+        --bg-surface: #FFFFFF;
+        --bg-subtle: #F1F4F8;
+        --bg-media: #EEF2F6;
+        --text-main: #121926;
+        --text-sec: #374151;
+        --text-muted: #64748B;
+        --border-strong: #121926;
+        --border-soft: #DCE2E8;
+        height: calc(100dvh - 64px - 64px - env(safe-area-inset-bottom, 0px));
+        overflow-y: auto;
+        overflow-x: hidden;
+        scroll-snap-type: y mandatory;
+        scroll-behavior: smooth;
+        background: var(--bg-page);
+        padding: 8px 10px 10px;
+        -webkit-overflow-scrolling: touch;
+      }
+      .mobile-reel-card {
+        position: relative;
+        height: calc(100dvh - 64px - 64px - env(safe-area-inset-bottom, 0px));
+        max-height: 720px;
+        min-height: 560px;
+        scroll-snap-align: start;
+        scroll-snap-stop: always;
+        display: flex;
+        flex-direction: column;
+        margin-bottom: 8px;
+        border: 1.5px solid var(--border-strong);
+        border-radius: 16px;
+        background: var(--bg-surface);
+        overflow: hidden;
+        box-shadow: 0 3px 0 var(--border-strong);
+      }
+      .mobile-reel-media {
+        position: relative;
+        height: 46%;
+        min-height: 220px;
+        background: var(--bg-media);
+        border-bottom: 1.5px solid var(--border-strong);
+      }
+      .mobile-reel-media img {
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+      }
+      .mobile-reel-validity {
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        max-width: calc(100% - 16px);
+        padding: 5px 8px;
+        border-radius: 999px;
+        border: 1.5px solid #121926;
+        background: #FFFFFF;
+        color: #121926;
+        font-size: 10.5px;
+        font-weight: 900;
+        box-shadow: 0 2px 0 #121926;
+      }
+      .mobile-reel-body {
+        flex: 1;
+        min-height: 0;
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        padding: 10px 68px 10px 12px;
+        background: var(--bg-surface);
+      }
+      .mobile-reel-author {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+      }
+      .mobile-reel-author-name {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 12.5px;
+        font-weight: 900;
+      }
+      .mobile-reel-title {
+        margin: 8px 0 3px;
+        font-size: 18px;
+        line-height: 1.15;
+        font-weight: 900;
+      }
+      .mobile-reel-price {
+        color: #006C47;
+        font-size: 27px;
+        line-height: 1;
+        font-weight: 900;
+      }
+      .mobile-reel-tip {
+        margin-top: 8px;
+        padding: 7px 8px;
+        border: 1px solid var(--border-soft);
+        border-radius: 9px;
+        background: var(--bg-subtle);
+        color: var(--text-sec);
+        font-size: 11px;
+        line-height: 1.35;
+      }
+      .mobile-reel-actions {
+        position: absolute;
+        right: 8px;
+        top: 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .mobile-reel-action {
+        width: 46px;
+        min-height: 46px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
+        border: 1.5px solid #121926;
+        border-radius: 12px;
+        background: var(--bg-surface);
+        color: var(--text-main);
+        box-shadow: 0 2px 0 #121926;
+        font-size: 9px;
+        font-weight: 900;
+      }
+      .mobile-reel-action.is-active {
+        background: var(--emerald-soft);
+        color: #006C47;
+      }
+      .mobile-reel-action svg {
+        width: 18px;
+        height: 18px;
+      }
+      .mobile-reel-cart {
+        width: 100%;
+        min-height: 46px;
+        margin-top: auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 1.5px solid #121926;
+        border-radius: 10px;
+        background: #006C47;
+        color: #FFFFFF;
+        font-size: 13px;
+        font-weight: 900;
+        box-shadow: 0 2px 0 #121926;
+      }
+    }
+
     .store-emblem {
       width: 24px;
       height: 24px;
@@ -962,6 +1231,7 @@
     .card-media {
       width: 100%;
       height: 120px;
+      position: relative;
       border-radius: 11px;
       background-color: var(--bg-media);
       border: 1px solid var(--border-soft);
@@ -970,6 +1240,24 @@
       align-items: center;
       justify-content: center;
       cursor: pointer;
+    }
+    .card-brand-badge {
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      z-index: 1;
+      background: #FFFFFF;
+      color: #121926;
+      border: 1.5px solid #121926;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 6px;
+      text-transform: uppercase;
+    }
+    html[data-theme="dark"] .card-brand-badge {
+      background: #151F32;
+      color: #F8FAFC;
     }
     .card-media img {
       width: 100%;
@@ -1780,7 +2068,56 @@
         if (/prací|praci|aviváž|avivaz|papír|papir|šampon|sampon|mýdlo|mydlo|tablety/.test(n)) return 'drugstore';
         return 'pantry';
       }
-function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
+
+      function resolvePlaceholderImage(name, category) {
+        var productName = String(name || '').toLowerCase();
+        var keywordPlaceholders = [
+          [['máslo', 'maslo', 'rama', 'flora', 'perla'], 'maslo.jpg'],
+          [['mléko', 'mleko', 'kefír', 'podmáslí'], 'mleko.jpg'],
+          [['jogurt', 'actimel', 'activia', 'pribináček', 'lipánek', 'pudink'], 'jogurt.jpg'],
+          [['sýr', 'syr', 'eidam', 'gouda', 'ementál', 'hermelín', 'camembert', 'mozzarella', 'niva', 'parmazán', 'lučina', 'žervé'], 'syr.jpg'],
+          [['tvaroh', 'smetana', 'šlehačka', 'zakysaná', 'mascarpone'], 'tvaroh.jpg'],
+          [['vejce', 'vajíčka'], 'vejce.jpg'],
+          [['kuřecí', 'kuře', 'krůtí', 'prsní', 'stehna', 'křídla'], 'kureci.jpg'],
+          [['vepřov', 'krkovice', 'pečeně', 'kotleta', 'bůček', 'panenka', 'plec', 'kýta'], 'veprove.jpg'],
+          [['hověz', 'mleté maso', 'steak', 'svíčková'], 'hovezi.jpg'],
+          [['šunka', 'salám', 'párek', 'párky', 'klobása', 'slanina', 'paštika', 'vysočina'], 'uzeniny.jpg'],
+          [['losos', 'tuňák', 'treska', 'ryb', 'filé', 'makrela', 'krevety'], 'ryby.jpg'],
+          [['chléb', 'chleba', 'toustový', 'toast'], 'chleb.jpg'],
+          [['rohlík', 'houska', 'bageta', 'kaiserka', 'bulka', 'croissant', 'kobliha', 'koláč'], 'pecivo.jpg'],
+          [['jablk', 'banán', 'pomeranč', 'mandarink', 'citron', 'hrozny', 'jahod', 'borůvk', 'hrušk', 'meloun', 'kiwi', 'mango', 'avokád'], 'ovoce.jpg'],
+          [['rajč', 'okurk', 'paprik', 'brambor', 'mrkev', 'cibul', 'česnek', 'salát', 'zelí', 'brokolic', 'květák', 'cuketa'], 'zelenina.jpg'],
+          [['káva', 'kava', 'espresso', 'nescafé', 'jacobs', 'tchibo', 'lavazza', 'kapsle'], 'kava.jpg'],
+          [['čaj', 'caj'], 'caj.jpg'],
+          [['pivo', 'kozel', 'pilsner', 'plzeň', 'gambrinus', 'radegast', 'budvar', 'staropramen', 'birell', 'ležák'], 'pivo.jpg'],
+          [['víno', 'vino', 'prosecco', 'sekt', 'bohemia', 'rum', 'vodka', 'whisky', 'becherovka', 'fernet'], 'vino.jpg'],
+          [['cola', 'kofola', 'pepsi', 'fanta', 'sprite', 'džus', 'sirup', 'mattoni', 'magnesia', 'voda', 'minerál', 'energy', 'red bull'], 'nealko.jpg'],
+          [['čokolád', 'milka', 'lindt', 'studentská', 'sušenk', 'oplatk', 'bonbon', 'haribo', 'horalky', 'tatranky', 'nutella'], 'sladkosti.jpg'],
+          [['chips', 'brambůrk', 'lays', 'ořech', 'arašíd', 'tyčinky', 'krekry'], 'slane.jpg'],
+          [['těstovin', 'špaget', 'rýže', 'mouka', 'cukr', 'kuskus', 'luštěnin', 'čočka', 'fazole'], 'testoviny.jpg'],
+          [['olej', 'ocet', 'kečup', 'hořčice', 'majonéza', 'tatarská'], 'olej.jpg'],
+          [['pizza', 'zmrzlin', 'nanuk', 'hranolky', 'mražen'], 'mrazene.jpg'],
+          [['prací', 'aviváž', 'ariel', 'persil', 'lenor', 'savo', 'jar', 'myčk'], 'prani.jpg'],
+          [['toaletní', 'papír', 'ubrousky', 'šampon', 'sprchový', 'mýdlo', 'zubní', 'pasta', 'deodorant', 'plenk'], 'hygiena.jpg'],
+          [['kočk', 'pes', 'psí', 'granule', 'kapsičk', 'whiskas', 'felix', 'pedigree', 'friskies'], 'mazlicci.jpg']
+        ];
+        for (var i = 0; i < keywordPlaceholders.length; i++) {
+          if (keywordPlaceholders[i][0].some(function (keyword) { return productName.indexOf(keyword) >= 0; })) {
+            return './assets/placeholders/' + keywordPlaceholders[i][1];
+          }
+        }
+
+        var categoryPlaceholders = {
+          dairy: 'mleko.jpg',
+          meat: 'kureci.jpg',
+          bakery: 'pecivo.jpg',
+          produce: 'ovoce.jpg',
+          drugstore: 'hygiena.jpg'
+        };
+        return './assets/placeholders/' + (categoryPlaceholders[category] || 'default.jpg');
+      }
+
+function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers, priceHistory) {
         var list = Array.isArray(baseProducts) ? baseProducts.slice() : [];
         if (!Array.isArray(scrapedOffers) || !scrapedOffers.length) return list;
 
@@ -1801,9 +2138,23 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
           var unitInfo = parsePackToUnit(packLabel);
           var storeId = resolveStoreIdFromText(off.store || off.storeId || 'lidl');
           var price = Math.round(Number(off.price) * 100) / 100;
+          var brand = (off.brand && String(off.brand).trim()) ? String(off.brand).trim() : '';
           var validTo = off.valid_to ? String(off.valid_to).slice(5, 10).split('-').reverse().join('. ') + '.' : '20. 12.';
           var catId = mapCat[String(off.category || '').toLowerCase()] || detectCategoryFromName(name);
           var norm = name.toLowerCase();
+          var savedHistory = priceHistory && Array.isArray(priceHistory[norm])
+            ? priceHistory[norm].filter(function (h) {
+                return h && typeof h.d === 'string' && h.p != null;
+              }).map(function (h) {
+                return {
+                  date: h.d.slice(8, 10) + '. ' + h.d.slice(5, 7) + '.',
+                  price: Number(h.p)
+                };
+              })
+            : [];
+          var productHistory = savedHistory.length
+            ? savedHistory
+            : [{ date: 'Aktuálně', price: price }];
 
           var existing = list.find(function (p) {
             return String(p.name || '').toLowerCase() === norm;
@@ -1822,25 +2173,32 @@ function mergeScrapedOffersIntoProducts(baseProducts, scrapedOffers) {
                 validTo: validTo
               });
             }
-            if (!existing.image && off.image_url) {
-              existing.image = off.image_url;
+            if (!String(existing.image || '').trim()) {
+              existing.image = off.image_url || resolvePlaceholderImage(name, catId);
+            }
+            if (!String(existing.brand || '').trim()) {
+              existing.brand = brand;
+            }
+            if (savedHistory.length) {
+              existing.history = productHistory;
             }
           } else {
             list.unshift({
               id: off.id || ('p_sync_' + idx),
               name: name,
+              brand: brand,
               category: catId,
               packLabel: packLabel,
               unitAmount: unitInfo.unitAmount,
               unitType: unitInfo.unitType,
-              image: off.image_url || '',
+              image: off.image_url || resolvePlaceholderImage(name, catId),
               offers: [{
                 id: off.id || ('o_sync_' + idx),
                 storeId: storeId,
                 price: price,
                 validTo: validTo
               }],
-              history: [{ date: 'Aktuálně', price: price }]
+              history: productHistory
             });
           }
         });
@@ -2035,6 +2393,8 @@ var LS_CATALOG_CACHE = 'regalio_catalog_cache_v1';
     shoppingMode: Boolean(savedData && savedData.shoppingMode),
 
         activeView: 'catalog',
+        catalogMode: (savedData && savedData.catalogMode === 'shelves') ? 'shelves' : 'wall',
+        reelLikedProductIds: (savedData && Array.isArray(savedData.reelLikedProductIds)) ? savedData.reelLikedProductIds : [],
         adminTab: 'quick',
         flyerBatchText: 'Lidl | Máslo Jihočeské 250g | 34,90 | do 20.12.\nKaufland | Kuřecí prsní řízky 1kg | 114,90 | do 21.12.\nPenny | Vejce čerstvá M 30ks | 84,90 | do 20.12.',
         flyerPreviewItems: [],
@@ -2112,6 +2472,8 @@ function extractCartProductsSnapshot() {
       communityTips: state.communityTips,
       cartViewMode: state.cartViewMode,
       shoppingMode: state.shoppingMode,
+      catalogMode: state.catalogMode,
+      reelLikedProductIds: state.reelLikedProductIds,
       cartProducts: extractCartProductsSnapshot()
     });
     if (Array.isArray(state.products) && state.products.length) {
@@ -2286,6 +2648,7 @@ var cleanedDemoFromDb = false;
       if (Array.isArray(sharedRows) && sharedRows.length && sharedRows[0].payload) {
         var mergedProducts = [];
         var sp = sharedRows[0].payload;
+        var scrapedHistory = (sp.price_history && typeof sp.price_history === 'object') ? sp.price_history : {};
         if (Array.isArray(sp.communityTips)) {
           state.communityTips = mergeCommunityTips(state.communityTips, sp.communityTips);
         }
@@ -2301,7 +2664,7 @@ var cleanedDemoFromDb = false;
         if (Array.isArray(sp.offers)) {
           state.rawScrapedOffers = sp.offers;
           if (sp.offers.length) {
-            mergedProducts = mergeScrapedOffersIntoProducts(mergedProducts, sp.offers);
+            mergedProducts = mergeScrapedOffersIntoProducts(mergedProducts, sp.offers, scrapedHistory);
           }
         }
         if (sp.flyer_sync_status) {
@@ -3117,13 +3480,13 @@ var cleanedDemoFromDb = false;
         var cartCount = state.cart.reduce(function (sum, item) { return sum + (item.qty || 1); }, 0);
         return (
           '<nav class="mobile-bottom-nav" aria-label="Hlavní navigace">' +
-            '<button type="button" data-action="nav-catalog" class="mobile-nav-item ' + (state.activeView === 'catalog' ? 'is-active' : '') + '">' +
+            '<button type="button" data-action="nav-wall" class="mobile-nav-item ' + (state.activeView === 'catalog' && state.catalogMode === 'wall' ? 'is-active' : '') + '">' +
               SVG_ICONS.tag +
-              '<span>Regály</span>' +
+              '<span>Stěna</span>' +
             '</button>' +
-            '<button type="button" data-action="open-family-modal" class="mobile-nav-item">' +
-              SVG_ICONS.users +
-              '<span>Rodinný seznam</span>' +
+            '<button type="button" data-action="nav-shelves" class="mobile-nav-item ' + (state.activeView === 'catalog' && state.catalogMode === 'shelves' ? 'is-active' : '') + '">' +
+              SVG_ICONS.leaflet +
+              '<span>Regály</span>' +
             '</button>' +
             '<button type="button" data-action="open-recommend" class="mobile-nav-item mobile-nav-tip">' +
               SVG_ICONS.chat +
@@ -3215,6 +3578,22 @@ var cleanedDemoFromDb = false;
         var unreadFb = admin ? state.feedbackItems.filter(function (x) { return !x.resolved; }).length : 0;
         var userName = state.session ? state.session.displayName : '';
         var isDark = state.theme === 'dark';
+
+        if (state.activeView === 'catalog' && state.catalogMode === 'shelves' && window.matchMedia('(max-width: 640px)').matches) {
+          return (
+            '<header class="top-header"><div class="container header-inner">' +
+              '<div class="flex items-center justify-between gap-2 w-full">' +
+                '<div class="flex items-center gap-2">' +
+                  '<button type="button" data-action="nav-wall" class="btn btn-white btn-sm btn-pill">' + SVG_ICONS.tag + '<span>Stěna</span></button>' +
+                  '<strong style="font-size:15px;">Regály v akci</strong>' +
+                '</div>' +
+                '<button type="button" data-action="open-cart" class="btn btn-white btn-sm btn-pill">' + SVG_ICONS.cart +
+                  '<span class="num" data-header-cart-count>' + cartCount + '</span>' +
+                '</button>' +
+              '</div>' +
+            '</div></header>'
+          );
+        }
 
         var moreDropdown = state.moreMenuOpen
           ? '<div class="container" style="position:relative;z-index:2000;">' +
@@ -3322,6 +3701,7 @@ var cleanedDemoFromDb = false;
 
       function renderFilterBar() {
         if (state.activeView !== 'catalog') return '';
+        if (window.matchMedia && window.matchMedia('(max-width: 640px)').matches && state.catalogMode === 'shelves') return '';
         var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
         var activeFiltersCount = state.selectedStores.length + (state.activeCategory !== 'all' ? 1 : 0) + (state.onlyBestPrices ? 1 : 0) + (state.onlyWatchedOnly ? 1 : 0) + (state.onlyInCart ? 1 : 0) + (state.maxPrice ? 1 : 0);
 
@@ -3493,10 +3873,15 @@ var cleanedDemoFromDb = false;
         var best = stats.bestOffer;
         var store = getStore(best.storeId);
         var catMeta = getCategoryMeta(product.category);
+        var brandText = String(product.brand || '').trim();
+        var brandBadgeHtml = brandText && brandText.toLowerCase() !== String(store.name || '').trim().toLowerCase()
+          ? '<span class="card-brand-badge">' + esc(brandText) + '</span>'
+          : '';
         var badgeText = stats.deltaPct === 0 ? '0 %' : ('+' + stats.deltaPct + ' %');
 
-var mediaHtml = product.image
-      ? '<img src="' + esc(product.image) + '" onload="this.classList.add(\'is-loaded\')" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="lazy" decoding="async" />' +
+var productImage = String(product.image || '').trim() || resolvePlaceholderImage(product.name, product.category);
+var mediaHtml = productImage
+      ? '<img src="' + esc(productImage) + '" onload="this.classList.add(\'is-loaded\')" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="lazy" decoding="async" />' +
             '<div class="card-media-fallback" style="display:none;">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>'
           : '<div class="card-media-fallback">' + SVG_ICONS.tag + '<span>' + esc(catMeta.name) + '</span></div>';
 
@@ -3510,7 +3895,7 @@ var mediaHtml = product.image
               '<span ' + (isFirstCard ? 'data-tour="badge"' : '') + ' class="delta-badge num ' + (stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + badgeText + '</span>' +
             '</div>' +
 
-            '<div class="card-media" data-detail-product="' + product.id + '">' + mediaHtml + '</div>' +
+            '<div class="card-media" data-detail-product="' + product.id + '">' + mediaHtml + brandBadgeHtml + '</div>' +
 
             '<h3 class="card-title" data-detail-product="' + product.id + '">' +
               esc(product.name) + ' <span style="color:var(--text-muted);font-weight:500;">(' + esc(product.packLabel) + ')</span>' +
@@ -3733,7 +4118,120 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
     }).join('');
   }
 
+  function getProductCommunityTips(productId) {
+    return getVisibleCommunityTips().filter(function (tip) {
+      return String(tip.productId) === String(productId);
+    });
+  }
+
+  function renderMobileWall() {
+    var items = getFilteredProducts().slice(0, state.visibleLimit || 24);
+    if (!items.length) {
+      return '<main class="container" style="padding:24px 10px;text-align:center;"><div class="surface-card" style="padding:20px;font-size:13px;">Žádná nabídka neodpovídá filtrům.</div></main>';
+    }
+
+    var cards = items.map(function (product) {
+      var stats = getProductStats(product);
+      var best = stats.bestOffer;
+      var store = getStore(best.storeId);
+      var productImage = String(product.image || '').trim() || resolvePlaceholderImage(product.name, product.category);
+      var brandText = String(product.brand || '').trim();
+      var brandBadgeHtml = brandText && brandText.toLowerCase() !== String(store.name || '').trim().toLowerCase()
+        ? '<span class="card-brand-badge">' + esc(brandText) + '</span>'
+        : '';
+      var tips = getProductCommunityTips(product.id);
+      var votes = tips.reduce(function (sum, tip) { return sum + (Number(tip.votes) || 0); }, 0);
+      var inCart = state.cart.find(function (item) { return item.productId === product.id; });
+      var discountText = stats.deltaPct === 0 ? '0 %' : ('-' + stats.deltaPct + ' %');
+      return (
+        '<article class="mobile-wall-card" data-card-product="' + product.id + '" data-best-store="' + best.storeId + '">' +
+          '<div class="mobile-wall-media" data-detail-product="' + product.id + '">' +
+            '<img src="' + esc(productImage) + '" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\';" alt="' + esc(product.name) + '" loading="lazy" decoding="async" />' +
+            '<div class="card-media-fallback" style="display:none;">' + SVG_ICONS.tag + '</div>' +
+            '<span class="mobile-wall-store">' + renderStoreBadge(best.storeId, 22) + '</span>' +
+            '<span class="mobile-wall-discount num">' + discountText + '</span>' +
+            brandBadgeHtml +
+          '</div>' +
+          '<div class="mobile-wall-content">' +
+            '<h3 class="mobile-wall-title" data-detail-product="' + product.id + '">' + esc(product.name) + ' ' + esc(product.packLabel) + '</h3>' +
+            '<div class="mobile-wall-meta"><span>' + esc(store.name) + '</span><span class="num">🔥 ' + votes + '</span></div>' +
+            '<div class="mobile-wall-price-row">' +
+              '<span class="mobile-wall-price num">' + fmtPrice(best.price) + '</span>' +
+              (inCart
+                ? '<button type="button" data-cart-qty="' + product.id + '" data-delta="1" class="mobile-wall-plus" aria-label="Zvýšit počet">+</button>'
+                : '<button type="button" data-cart-toggle="' + product.id + '" data-store-id="' + best.storeId + '" class="mobile-wall-plus" aria-label="Přidat ' + esc(product.name) + ' do košíku">+</button>') +
+            '</div>' +
+          '</div>' +
+        '</article>'
+      );
+    }).join('');
+
+    var remaining = Math.max(0, getFilteredProducts().length - items.length);
+    return (
+      '<main>' +
+        '<div class="mobile-wall-grid">' + cards + '</div>' +
+        (remaining > 0
+          ? '<div style="padding:0 10px 18px;"><button type="button" data-action="load-more" class="btn btn-white w-full">Zobrazit dalších ' + Math.min(24, remaining) + ' nabídky</button></div>'
+          : '') +
+      '</main>'
+    );
+  }
+
+  function renderMobileShelves() {
+    var items = getFilteredProducts().slice(0, state.visibleLimit || 24);
+    if (!items.length) {
+      return '<main class="mobile-reels"><div class="mobile-reel-card" style="height:auto;min-height:180px;justify-content:center;text-align:center;padding:20px;">Žádná nabídka neodpovídá filtrům.</div></main>';
+    }
+
+    var cards = items.map(function (product) {
+      var stats = getProductStats(product);
+      var offer = stats.bestOffer;
+      var store = getStore(offer.storeId);
+      var tips = getProductCommunityTips(product.id);
+      var tip = tips[0] || null;
+      var liked = state.reelLikedProductIds.indexOf(product.id) >= 0;
+      var votes = tips.reduce(function (sum, entry) { return sum + (Number(entry.votes) || 0); }, 0) + (liked ? 1 : 0);
+      var isWatched = state.priceWatches.some(function (watch) { return watch.productId === product.id; });
+      return (
+        '<article class="mobile-reel-card" data-reel-product="' + product.id + '">' +
+          '<div class="mobile-reel-media" data-detail-product="' + product.id + '">' +
+            (product.image
+              ? '<img src="' + esc(product.image) + '" alt="' + esc(product.name) + '" loading="lazy" decoding="async" />'
+              : '<div class="card-media-fallback">' + SVG_ICONS.tag + '</div>') +
+            '<span class="mobile-reel-validity num">Platí do ' + esc(offer.validTo || '20. 12.') + '</span>' +
+          '</div>' +
+          '<div class="mobile-reel-body">' +
+            '<div class="mobile-reel-author">' +
+              '<span>' + renderStoreBadge(offer.storeId, 36) + '</span>' +
+              '<div><div class="mobile-reel-author-name">' + esc(store.name) + '<span style="color:#006C47;font-size:16px;">✓</span></div><span style="display:block;font-size:9.5px;color:var(--text-muted);font-weight:700;">Akční leták • ' + esc(store.name) + '</span></div>' +
+            '</div>' +
+            '<h2 class="mobile-reel-title">' + esc(product.name) + ' ' + esc(product.packLabel) + '</h2>' +
+            '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;"><span class="mobile-reel-price num">' + fmtPrice(offer.price) + '</span>' +
+              '<span class="delta-badge num ' + (stats.deltaPct === 0 ? 'delta-best' : 'delta-above') + '">' + (stats.deltaPct === 0 ? '0 % min.' : '+' + stats.deltaPct + ' %') + '</span>' +
+            '</div>' +
+            (tip
+              ? '<p class="mobile-reel-tip">„' + esc(tip.note || ((Array.isArray(tip.reasons) ? tip.reasons : []).join(', ')) || 'Komunitní tip') + '“<br><strong>' + esc(tip.authorName || 'Člen komunity') + '</strong></p>'
+              : '') +
+            '<div class="mobile-reel-actions">' +
+              '<button type="button" data-reel-hot="' + product.id + '" class="mobile-reel-action ' + (liked ? 'is-active' : '') + '" aria-pressed="' + (liked ? 'true' : 'false') + '"><span>🔥</span><span class="num">' + votes + '</span></button>' +
+              '<button type="button" data-detail-product="' + product.id + '" class="mobile-reel-action"><span>💬</span><span>Detail</span></button>' +
+              '<button type="button" data-reel-share="' + product.id + '" class="mobile-reel-action"><span>↗</span><span>Sdílet</span></button>' +
+              '<button type="button" data-open-watch="' + product.id + '" class="mobile-reel-action ' + (isWatched ? 'is-active' : '') + '"><span>🔔</span><span>' + (isWatched ? 'Hlídáno' : 'Hlídač') + '</span></button>' +
+            '</div>' +
+            '<button type="button" data-cart-toggle="' + product.id + '" data-store-id="' + offer.storeId + '" class="mobile-reel-cart">' +
+              SVG_ICONS.cart + '<span>Do košíku • ' + fmtPrice(offer.price) + '</span>' +
+            '</button>' +
+          '</div>' +
+        '</article>'
+      );
+    }).join('');
+    return '<main class="mobile-reels">' + cards + '</main>';
+  }
+
   function renderCatalog() {
+    if (window.matchMedia('(max-width: 640px)').matches) {
+      return state.catalogMode === 'shelves' ? renderMobileShelves() : renderMobileWall();
+    }
     var items = getFilteredProducts();
     var currentSort = SORT_OPTIONS.find(function (s) { return s.id === state.sortBy; }) || SORT_OPTIONS[0];
     var mainLimit = state.visibleLimit || 24;
@@ -4710,13 +5208,6 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         buildBookmarkButtonHtml(prod);
     });
 
-    document.querySelectorAll('[data-card-compare-wrap]').forEach(function (wrap) {
-      var pid = wrap.getAttribute('data-card-compare-wrap');
-      var prod = getProductById(pid);
-      if (!prod) return;
-      wrap.innerHTML = buildInlineCompareHtml(prod);
-    });
-
     renderModalsOnly();
     if (state.tourActive) {
       renderTour();
@@ -4926,6 +5417,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
       }
 
       app.innerHTML = renderHeader() + renderFilterBar() + bodyHtml + (state.session ? renderMobileBottomNav() : '') + '<div id="modals-host">' + renderModals() + '</div>';
+          renderTour();
           
           document.querySelectorAll('[data-shelf-key]').forEach(function (el) {
             var k = el.getAttribute('data-shelf-key');
@@ -4980,7 +5472,7 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         var target = ev.target;
         if (!target || typeof target.closest !== 'function') return;
 
-        var btn = target.closest('[data-action], [data-admin-tab], [data-store], [data-cat], [data-sort], [data-cart-toggle], [data-open-watch], [data-remove-watch], [data-watch-preset], [data-quick-family], [data-detail-product], [data-share-prod], [data-del-offer], [data-del-product], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del], [data-recommend-pick], [data-recommend-reason], [data-recommend-audience], [data-community-vote]');
+        var btn = target.closest('[data-action], [data-admin-tab], [data-store], [data-cat], [data-sort], [data-cart-toggle], [data-open-watch], [data-remove-watch], [data-watch-preset], [data-quick-family], [data-detail-product], [data-share-prod], [data-reel-hot], [data-reel-share], [data-del-offer], [data-del-product], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del], [data-recommend-pick], [data-recommend-reason], [data-recommend-audience], [data-community-vote]');
 
         if (btn) {
           var action = btn.getAttribute('data-action');
@@ -5037,6 +5529,8 @@ if (action === 'load-more') {
             return;
           }
           if (action === 'nav-catalog') { state.activeView = 'catalog'; state.moreMenuOpen = false; state.sortMenuOpen = false; render(); return; }
+          if (action === 'nav-wall') { state.activeView = 'catalog'; state.catalogMode = 'wall'; state.moreMenuOpen = false; state.sortMenuOpen = false; persistAll(false); render(); return; }
+          if (action === 'nav-shelves') { state.activeView = 'catalog'; state.catalogMode = 'shelves'; state.moreMenuOpen = false; state.sortMenuOpen = false; persistAll(false); render(); return; }
           if (action === 'nav-account') { state.activeView = 'account'; state.moreMenuOpen = false; state.sortMenuOpen = false; render(); return; }
           if (action === 'nav-admin') { state.activeView = 'admin'; state.moreMenuOpen = false; state.sortMenuOpen = false; render(); return; }
           if (action === 'open-cart') { state.cartOpen = true; state.moreMenuOpen = false; state.sortMenuOpen = false; renderModalsOnly(); return; }
@@ -5205,6 +5699,32 @@ if (action === 'load-more') {
 
           var qfId = btn.getAttribute('data-quick-family');
           if (qfId) { toggleProductFamilyList(qfId); return; }
+
+          var reelHotId = btn.getAttribute('data-reel-hot');
+          if (reelHotId) {
+            var likedIndex = state.reelLikedProductIds.indexOf(reelHotId);
+            if (likedIndex >= 0) state.reelLikedProductIds.splice(likedIndex, 1);
+            else state.reelLikedProductIds.push(reelHotId);
+            persistAll(false);
+            renderCatalogBody();
+            return;
+          }
+
+          var reelShareId = btn.getAttribute('data-reel-share');
+          if (reelShareId) {
+            var shareProduct = getProductById(reelShareId);
+            if (shareProduct) {
+              var shareStats = getProductStats(shareProduct);
+              var shareText = shareProduct.name + ' ' + shareProduct.packLabel + ' • ' + fmtPrice(shareStats.bestOffer.price) + ' • ' + getStore(shareStats.bestOffer.storeId).name;
+              if (navigator.share) {
+                navigator.share({ title: 'Regalio akce', text: shareText }).catch(function () {});
+              } else {
+                copyTextSafe(shareText);
+                showToast('Akce zkopírována ke sdílení');
+              }
+            }
+            return;
+          }
 
           var detailId = btn.getAttribute('data-detail-product');
           if (detailId) { state.detailProductId = detailId; renderModalsOnly(); return; }
