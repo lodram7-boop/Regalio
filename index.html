@@ -1170,6 +1170,40 @@
       align-items: flex-start;
     }
 
+    .shelf-nav-group {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex: 0 0 auto;
+    }
+    .shelf-nav-btn {
+      width: 38px;
+      height: 38px;
+      flex: 0 0 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      border: 2px solid #121926;
+      border-radius: 10px;
+      background: #FFFFFF;
+      color: #121926;
+      box-shadow: 0 2px 0 #121926;
+      font-family: inherit;
+      font-size: 20px;
+      font-weight: 900;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .shelf-nav-btn:active {
+      transform: translateY(1px);
+      box-shadow: none;
+    }
+    html[data-theme="dark"] .shelf-nav-btn {
+      background: #151F32;
+      color: #F8FAFC;
+    }
+
     @media (min-width: 641px) {
       .shelf-track { gap: 15px; }
     }
@@ -2596,11 +2630,10 @@ function extractCartProductsSnapshot() {
         var opts = options || {};
         var baseUrl = String(state.supabaseUrl || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
         var anonKey = String(state.supabaseKey || DEFAULT_SUPABASE_ANON_KEY).trim();
-        var headers = Object.assign({
-          'apikey': anonKey,
-          'Authorization': 'Bearer ' + anonKey,
-          'Content-Type': 'application/json'
-        }, opts.headers || {});
+        var headers = new Headers(opts.headers || {});
+        headers.set('apikey', anonKey);
+        headers.set('Authorization', 'Bearer ' + anonKey);
+        headers.set('Content-Type', 'application/json');
         return fetch(baseUrl + '/rest/v1/' + path, Object.assign({}, opts, { headers: headers }));
       }
 
@@ -2709,13 +2742,16 @@ function pushRoomToSupabase(notify) {
         row = row || {};
         var productId = String(row.product_id || '');
         var createdAt = row.created_at || new Date().toISOString();
+        var author = String(row.author_name || 'Uživatel');
         return {
           id: String(row.id || ('tip_' + productId + '_' + createdAt)),
           productId: productId,
-          authorUsername: String(row.username || row.author_username || row.user_key || ''),
-          authorName: String(row.author_name || row.display_name || row.username || 'Člen komunity'),
+          productName: String(row.product_name || ''),
+          authorUsername: String(row.author_username || ''),
+          author: author,
+          authorName: author,
           createdAt: createdAt,
-          reasons: Array.isArray(row.reasons) ? row.reasons : [],
+          reasons: Array.isArray(row.reasons) ? row.reasons.map(String) : [],
           note: String(row.note || ''),
           audience: row.audience === 'family' ? 'family' : 'community',
           roomCode: String(row.room_code || ''),
@@ -2725,26 +2761,36 @@ function pushRoomToSupabase(notify) {
       }
 
       function saveCommunityTipToSupabase(tip) {
-        var username = state.session ? String(state.session.username || '') : '';
+        tip = tip || {};
+        var productId = String(tip.productId || '');
+        var product = getProductById(productId);
+        var username = String(tip.authorUsername || (state.session && state.session.username) || 'uzivatel');
+        var authorName = String(tip.author || tip.authorName || (state.session && state.session.displayName) || 'Uživatel');
         var row = {
-          product_id: String(tip.productId),
-          username: username || null,
-          author_name: String(tip.authorName || 'Člen komunity'),
-          audience: tip.audience === 'family' ? 'family' : 'community',
-          room_code: tip.audience === 'family' ? String(tip.roomCode || state.roomCode || DEFAULT_ROOM) : DEFAULT_ROOM,
-          reasons: Array.isArray(tip.reasons) ? tip.reasons : [],
+          id: String(tip.id || ('tip_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 9))),
+          product_id: productId,
+          product_name: String(tip.productName || (product && product.name) || ''),
+          author_username: username,
+          author_name: authorName,
+          reasons: Array.isArray(tip.reasons) ? tip.reasons.map(function (reason) { return String(reason); }) : [],
           note: String(tip.note || ''),
-          created_at: tip.createdAt || new Date().toISOString()
+          audience: tip.audience === 'family' ? 'family' : 'community',
+          room_code: String(tip.roomCode || state.roomCode || DEFAULT_ROOM),
+          created_at: new Date().toISOString()
         };
-        return sbFetch('regalio_community_tips', {
+        return sbFetch('regalio_community_tips?on_conflict=id', {
           method: 'POST',
-          headers: { 'Prefer': 'return=minimal' },
-          body: JSON.stringify(row)
+          headers: { 'Prefer': 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify([row])
         }).then(function (response) {
-          if (!response.ok) throw new Error('HTTP ' + response.status);
+          if (response.ok) return;
+          return response.text().catch(function () { return ''; }).then(function (text) {
+            console.error('regalio_community_tips error:', response.status, text);
+            showToast('Doporučení se nepodařilo synchronizovat (HTTP ' + response.status + '), zůstalo uloženo v zařízení');
+          });
         }).catch(function (error) {
-          console.error('Chyba při ukládání komunitního doporučení:', error);
-          showToast('Doporučení se nepodařilo synchronizovat; zůstalo uložené v zařízení.');
+          console.error('regalio_community_tips request failed:', error);
+          showToast('Doporučení se nepodařilo synchronizovat (síťová chyba), zůstalo uloženo v zařízení');
         });
       }
 
@@ -4461,7 +4507,13 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
               '<p style="margin:1px 0 0;font-size:12px;color:var(--text-muted);">' + esc(subtitle) + '</p>' +
             '</div>' +
           '</div>' +
-          (headerActionHtml || '') +
+          '<div class="flex items-center gap-2">' +
+            (headerActionHtml || '') +
+            '<div class="shelf-nav-group desktop-only">' +
+              '<button type="button" class="shelf-nav-btn" data-shelf-scroll-dir="-1" data-shelf-target="' + esc(shelfKey) + '" aria-label="Posunout regál doleva">‹</button>' +
+              '<button type="button" class="shelf-nav-btn" data-shelf-scroll-dir="1" data-shelf-target="' + esc(shelfKey) + '" aria-label="Posunout regál doprava">›</button>' +
+            '</div>' +
+          '</div>' +
         '</div>' +
         '<div class="shelf-track no-scrollbar" data-shelf-key="' + esc(shelfKey) + '">' +
           visibleList.map(function (p, idx) {
@@ -4633,10 +4685,14 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
           body: JSON.stringify({ product_id: key, username: username })
         });
     request.then(function (response) {
-      if (!response.ok) throw new Error('HTTP ' + response.status);
+      if (response.ok) return;
+      return response.text().catch(function () { return ''; }).then(function (responseText) {
+        console.error('Chyba při synchronizaci plamínku: HTTP ' + response.status, responseText);
+        showToast('Nepodařilo se synchronizovat plamínek (HTTP ' + response.status + ')');
+      });
     }).catch(function (error) {
       console.error('Chyba při synchronizaci plamínku:', error);
-      showToast('Plamínek se nepodařilo synchronizovat.');
+      showToast('Nepodařilo se synchronizovat plamínek (síťová chyba)');
     });
   }
 
@@ -6143,9 +6199,24 @@ function renderShelfSection(title, subtitle, accentColor, list, markFirst, shelf
         var target = ev.target;
         if (!target || typeof target.closest !== 'function') return;
 
-        var btn = target.closest('[data-action], [data-admin-tab], [data-store], [data-favorite-store], [data-account-favorite-store], [data-cat], [data-sort], [data-cart-toggle], [data-open-watch], [data-remove-watch], [data-watch-preset], [data-quick-family], [data-detail-product], [data-share-prod], [data-reel-hot], [data-reel-share], [data-del-offer], [data-del-product], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del], [data-recommend-pick], [data-recommend-reason], [data-recommend-audience], [data-community-vote]');
+        var btn = target.closest('[data-action], [data-shelf-scroll-dir], [data-admin-tab], [data-store], [data-favorite-store], [data-account-favorite-store], [data-cat], [data-sort], [data-cart-toggle], [data-open-watch], [data-remove-watch], [data-watch-preset], [data-quick-family], [data-detail-product], [data-share-prod], [data-reel-hot], [data-reel-share], [data-del-offer], [data-del-product], [data-auth-tab], [data-fb-cat], [data-fb-filter], [data-fb-resolve], [data-fb-del], [data-recipient], [data-cart-qty], [data-cart-check], [data-family-toggle], [data-family-del], [data-recommend-pick], [data-recommend-reason], [data-recommend-audience], [data-community-vote]');
 
         if (btn) {
+          var shelfScrollDir = btn.getAttribute('data-shelf-scroll-dir');
+          if (shelfScrollDir) {
+            var targetShelfKey = btn.getAttribute('data-shelf-target');
+            var shelfTrack = null;
+            document.querySelectorAll('[data-shelf-key]').forEach(function (track) {
+              if (!shelfTrack && track.getAttribute('data-shelf-key') === targetShelfKey) {
+                shelfTrack = track;
+              }
+            });
+            var shelfDirection = Number(shelfScrollDir);
+            if (shelfTrack && (shelfDirection === -1 || shelfDirection === 1)) {
+              shelfTrack.scrollBy({ left: shelfDirection * 560, behavior: 'smooth' });
+            }
+            return;
+          }
           var action = btn.getAttribute('data-action');
           if (action === 'refresh-personalized') {
             invalidatePersonalizedOrderCache();
